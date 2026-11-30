@@ -157,7 +157,8 @@ class Rater:
     @staticmethod
     def vis(k):
         """How an edge kind shows on the board."""
-        return 'tile' if k == D else 'link' if k == L else 'wall' if not k & D else 'open'
+        return ('tile' if k == D else 'link' if k == L else 'wall' if not k & D else
+                'chain' if k == D | L else 'open')
 
     bg = None   # background (not visible on the board) reasons, kept to explain visible ones
 
@@ -206,9 +207,8 @@ class Rater:
                 why = self.why_not(e, other)
                 if why not in msg:
                     extra = f"; and it cannot be a {'link' if other == L else 'tile'}: {why}"
-            self.notes.append(f'{self.en(e)} is {"a " if self.vis(new) != "open" else ""}{self.vis(new)}: {msg}{extra}')
-        elif not new & N and old & N:
-            self.bg.append(f'{self.en(e)} must be in the chain: {msg}')
+            what = {'chain': 'in the chain (tile or link)', 'open': 'undecided'}.get(self.vis(new), 'a ' + self.vis(new))
+            self.notes.append(f'{self.en(e)} is {what}: {msg}{extra}')
 
     def note(self, msg):
         if self.notes is not None:
@@ -272,6 +272,9 @@ class Rater:
                             o = v if c == u else u
                             if k == D:
                                 reason = self.tile_reason(e, o, old & ~new, cand[o])
+                            elif k == N:
+                                reason = (f'next to {self.cn(o)}, which cannot be its tile or link '
+                                          f'({self.why_not(e, L)}), so they differ (rule 2)')
                             else:
                                 reason = f'next to {self.cn(o)}, and {why.get(k, "of their edge")}'
                             self.note(f'{self.cn(c)} is {self.ds(new)} (was {self.ds(old)}): {reason}')
@@ -1045,7 +1048,8 @@ class Rater:
 
     def board(self, st, labels=True) -> str:
         """Shared board format: each cell shows its candidates positionally (digit d in
-        column d); heavy line = definite wall, light line = undecided, space = same tile."""
+        column d); heavy line = definite wall, light line = undecided, space = same tile,
+        '+' = link, '?' = in the chain (tile or link, not yet known)."""
         cand, kind, _ = st
         w, h, cw = self.w, self.h, self.n + 1
         HEAVY, LIGHT, NONE = 2, 1, 0
@@ -1064,10 +1068,12 @@ class Rater:
         def cell(x, y):
             return self.idx[x, y] if 0 <= x < w and 0 <= y < h else None
 
-        def is_link(c1, c2):
+        def mark_of(c1, c2):
+            """'+' for a link, '?' for chain-but-unknown, else None."""
             if c1 is None or c2 is None:
-                return False
-            return kind[self.edge_of[min(c1, c2), max(c1, c2)]] == L
+                return None
+            k = kind[self.edge_of[min(c1, c2), max(c1, c2)]]
+            return '+' if k == L else '?' if k == D | L else None
 
         out = []
         for y in range(h + 1):
@@ -1081,15 +1087,16 @@ class Rater:
                 line += junction(west, east, north, south)
                 if x < w:
                     seg = ('━', '─', ' ')[(HEAVY, LIGHT, NONE).index(east)] * cw
-                    if is_link(ne, se):
-                        seg = seg[:cw // 2] + '+' + seg[cw // 2 + 1:]
+                    mk = mark_of(ne, se)
+                    if mk:
+                        seg = seg[:cw // 2] + mk + seg[cw // 2 + 1:]
                     line += seg
             out.append(('   ' if labels else '') + line)
             if y < h:
                 line = f'{y + 1:>2} ' if labels else ''
                 for x in range(w + 1):
                     s = edge_style(cell(x - 1, y), cell(x, y))
-                    line += '+' if is_link(cell(x - 1, y), cell(x, y)) else ('┃', '│', ' ')[(HEAVY, LIGHT, NONE).index(s)]
+                    line += mark_of(cell(x - 1, y), cell(x, y)) or ('┃', '│', ' ')[(HEAVY, LIGHT, NONE).index(s)]
                     if x < w:
                         c = cand[self.idx[x, y]]
                         line += ''.join(str(d) if (c >> d) & 1 else ' ' for d in range(cw))
@@ -1100,7 +1107,8 @@ class Rater:
 
     def parse_board(self, text):
         """Read a board in the shared format (candidates by column; ' ' = same tile, '+' = link,
-        heavy line = wall, light line = undecided) into a state."""
+        '?' (or 'c', '~') = in the chain but tile/link unknown, heavy line = wall,
+        light line = undecided) into a state."""
         def box(ch):
             return '\u2500' <= ch <= '\u257f'
         lines = []
@@ -1129,6 +1137,8 @@ class Rater:
         def mark(chars):
             if '+' in chars:
                 return L
+            if any(ch in chars for ch in '?c~'):
+                return D | L
             if chars.strip() == '':
                 return D
             if any(ch in '━┃' for ch in chars):
