@@ -136,8 +136,8 @@ def main(argv=None):
     ap.add_argument('--title', default=None, help='title line for the output')
     ap.add_argument('--out', default=None, help='write puzzle file here (default stdout)')
     ap.add_argument('--target', type=int, default=None,
-                    help='hardest rater level allowed (0 = tier 1 only, 1 = loop rule, 2-4 = trace depth 1-3, '
-                         '5 = guess); default: no limit, just unique')
+                    help='hardest rater level allowed (0 basics, 1 counting, 2 snake rules, 3 digit shapes, 4-6 trace depth 1-3, '
+                         '7 guess); default: no limit, just unique')
     ap.add_argument('--rate-limit', type=float, default=10, help='seconds allowed per rating (default 10)')
     ap.add_argument('-v', '--verbose', action='store_true')
     args = ap.parse_args(argv)

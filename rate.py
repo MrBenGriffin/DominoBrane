@@ -19,19 +19,27 @@ State: per cell, candidate numbers; per grid edge, the possible kinds
   numbers differ, by the single-legal-move rule); per edge, the dominoes that
   could lie there.
 
-Tiers (a puzzle's grade is the highest tier it needs, and how often):
-  1  local rules - each cell has exactly one D and one L edge (so corners
-     are forced); L means equal numbers, N means different; a domino with one
-     possible place goes there; a placed domino is used up; each number
-     appears exactly n+2 times; a number needs a possible link partner and a
-     possible domino partner; locked dominoes; digit shapes - each number's
-     cells form one run of 4 (link, double, link) and (n-2)/2 linked pairs,
-     none touching, so a cell can hold d only if some such arrangement uses it.
-  2  circuit - an edge that would close a loop before all cells are in it
-     cannot be in the chain.
-  3  contradiction - assume one option, apply tiers 1-2; if that fails,
-     eliminate the option.
-  4  nested contradiction - the same, with tier 3 inside the assumption.
+Levels, in order of human effort; a puzzle's level is the hardest kind of
+step its solve needs (the solver always uses the gentlest step that works):
+  0 basics      - each cell has exactly one D and one L edge (so corners are
+                  forced, and a cell with one possible partner left takes it);
+                  L means equal numbers, N means different; a number needs a
+                  possible link partner and a possible domino partner; a
+                  domino with one possible place goes there; a placed domino
+                  is used up.
+  1 counting    - each number appears exactly n+2 times; locked dominoes
+                  (every possible partner of a cell gives the same domino).
+  2 snake rules - no loop closes early; no dead ends (the chain crosses every
+                  cut at least twice); walled-off regions balance on a
+                  chessboard colouring.
+  3 digit shapes - each number's cells form one run of 4 (link, double, link)
+                  and (n-2)/2 linked pairs, none touching, and must make every
+                  [d:x] domino once; a cell or domino edge no arrangement uses
+                  is ruled out.
+  4-6 tracing   - rule out a way of continuing the chain by following it,
+                  splitting only at the traced chain's ends, to depth 1-3.
+  7 guess       - assume any option, apply everything; eliminate on failure.
+  8 nested guess
 """
 import argparse
 import sys
@@ -133,7 +141,8 @@ class Rater:
 
     deadline = None
 
-    def tier1(self, st):
+    def tier1(self, st, full=True):
+        """Basic rules; with full=True also the counting rules (locked dominoes, number tallies)."""
         if self.deadline and time.time() > self.deadline:
             raise OutOfTime
         cand, kind, dom = st
@@ -266,6 +275,9 @@ class Rater:
                 if kind[e] != D or dom[e] != m:
                     kind[e], dom[e] = D, m
                     changed = True
+
+        if not full:
+            return changed
 
         # locked domino: if every possible partner of a cell gives domino i, then i lies
         # on one of that cell's edges, and nowhere else.
@@ -652,7 +664,106 @@ class Rater:
                 if not kind[e]:
                     raise Contradiction
                 changed = True
+        return self.dead_ends(st) or self.tile_balance(st) or changed
+
+    def _bridges(self, edges_on):
+        """Bridges of the graph (all cells, edges with edges_on[e]); None if disconnected."""
+        ncell = len(self.cells)
+        adjl = [[] for _ in range(ncell)]
+        for e, (u, v) in enumerate(self.edges):
+            if edges_on[e]:
+                adjl[u].append((v, e))
+                adjl[v].append((u, e))
+        disc = [-1] * ncell
+        low = [0] * ncell
+        bridges = []
+        timer = 0
+        stack = [(0, -1, iter(adjl[0]))]
+        disc[0] = low[0] = 0
+        timer = 1
+        while stack:
+            node, pe, it = stack[-1]
+            advanced = False
+            for nxt, e in it:
+                if e == pe:
+                    continue
+                if disc[nxt] == -1:
+                    disc[nxt] = low[nxt] = timer
+                    timer += 1
+                    stack.append((nxt, e, iter(adjl[nxt])))
+                    advanced = True
+                    break
+                low[node] = min(low[node], disc[nxt])
+            if not advanced:
+                stack.pop()
+                if stack:
+                    parent = stack[-1][0]
+                    low[parent] = min(low[parent], low[node])
+                    if low[node] > disc[parent]:
+                        bridges.append(pe)
+        if timer < ncell:
+            return None
+        return bridges
+
+    def dead_ends(self, st):
+        """No dead ends: the chain crosses any cut of the board an even number (>= 2) of
+        times, so the graph of possible chain edges has no bridge, and an edge whose
+        removal would create one (a two-edge cut) must be in the chain."""
+        kind = st[1]
+        on = [bool(k & (D | L)) for k in kind]
+        br = self._bridges(on)
+        if br is None or br:
+            raise Contradiction
+        changed = False
+        for e, k in enumerate(kind):
+            if not (k & (D | L)) or not (k & N):
+                continue
+            on[e] = False
+            br = self._bridges(on)
+            on[e] = True
+            if br is None:
+                raise Contradiction
+            if br:
+                for f in [e] + br:
+                    if kind[f] & N:
+                        kind[f] &= ~N
+                        if not kind[f]:
+                            raise Contradiction
+                        changed = True
+                return True
         return changed
+
+    def tile_balance(self, st):
+        """No stranded cells: cells joined by possible domino edges form regions that the
+        dominoes must cover exactly, so each region has as many light as dark squares
+        (chessboard colouring); and a possible domino edge whose removal would unbalance
+        a region must be a domino."""
+        kind = st[1]
+
+        def regions(skip=None):
+            parent = list(range(len(self.cells)))
+
+            def find(a):
+                while parent[a] != a:
+                    parent[a] = parent[parent[a]]
+                    a = parent[a]
+                return a
+            for e, (u, v) in enumerate(self.edges):
+                if e != skip and kind[e] & D:
+                    parent[find(u)] = find(v)
+            bal = {}
+            for c, (x, y) in enumerate(self.cells):
+                r = find(c)
+                bal[r] = bal.get(r, 0) + (1 if (x + y) % 2 == 0 else -1)
+            return all(b == 0 for b in bal.values())
+
+        if not regions():
+            raise Contradiction
+        for e, k in enumerate(kind):
+            if k & D and k != D and not regions(skip=e):
+                kind[e] = D
+                return True
+        return False
 
     def local(self, st):
         """Tier 1: local rules to a fixpoint, then digit shapes; repeat while anything changes."""
@@ -858,21 +969,30 @@ class Rater:
         return '\n'.join(out)
 
     def rate(self, time_limit=None):
-        """Solve step by step. Returns (final state | 'contradiction' | None if unsolved/timed out, uses, log)."""
+        """Solve step by step, always using the gentlest tier that makes progress.
+        Returns (final state | 'contradiction' | None if unsolved/timed out, uses, log)."""
         self.deadline = time.time() + time_limit if time_limit else None
         st = self.copy(self.start)
-        uses = {1: 0, 2: 0, 3: 0, 4: 0, 'trace': 0, 'traces': 0}
+        uses = dict.fromkeys(['basics', 'counting', 'snake', 'shapes', 'trace', 'traces', 'guess', 'nested'], 0)
         log = []
         try:
             while True:
-                if self.local(st):
-                    uses[1] += 1
+                if self.tier1(st, full=False):
+                    uses['basics'] += 1
                     continue
                 if self.solved(st):
                     break
+                if self.tier1(st, full=True):
+                    uses['counting'] += 1
+                    log.append('counting')
+                    continue
                 if self.tier2(st):
-                    uses[2] += 1
-                    log.append('tier 2: closed-loop elimination')
+                    uses['snake'] += 1
+                    log.append('snake rule (loop / dead end / balance)')
+                    continue
+                if self.digit_rule(st):
+                    uses['shapes'] += 1
+                    log.append('digit shapes')
                     continue
                 tr = self.trace(st)
                 if tr:
@@ -882,15 +1002,15 @@ class Rater:
                     continue
                 step = self.trial(st, 1)
                 if step:
-                    uses[3] += 1
-                    log.append(f'tier 3: {self.describe(*step)}')
+                    uses['guess'] += 1
+                    log.append(f'guess: {self.describe(*step)}')
                     continue
                 step = self.trial(st, 2)
                 if step:
-                    uses[4] += 1
-                    log.append(f'tier 4: {self.describe(*step)}')
+                    uses['nested'] += 1
+                    log.append(f'nested guess: {self.describe(*step)}')
                     continue
-                return None, uses, log  # beyond tier 4
+                return None, uses, log
         except Contradiction:
             return 'contradiction', uses, log
         except OutOfTime:
@@ -900,22 +1020,24 @@ class Rater:
         return st, uses, log
 
 
-LEVELS = ['tier 1 only', 'loop rule', 'trace depth 1', 'trace depth 2', 'trace depth 3',
-          'guess (tier 3)', 'nested guess (tier 4)', 'unsolved']
+LEVELS = ['basics', 'counting', 'snake rules', 'digit shapes',
+          'trace depth 1', 'trace depth 2', 'trace depth 3',
+          'guess', 'nested guess', 'unsolved']
 
 
 def level(st, uses) -> int:
-    """Difficulty level, an index into LEVELS (higher = more reasoning needed)."""
+    """Difficulty level, an index into LEVELS: the hardest kind of step the solve needed."""
     if st is None or st == 'contradiction':
         return len(LEVELS) - 1
-    if uses[4]:
-        return 6
-    if uses[3]:
-        return 5
+    if uses['nested']:
+        return 8
+    if uses['guess']:
+        return 7
     if uses['trace']:
-        return 1 + uses['trace']
-    if uses[2]:
-        return 1
+        return 3 + uses['trace']
+    for i, k in ((3, 'shapes'), (2, 'snake'), (1, 'counting')):
+        if uses[k]:
+            return i
     return 0
 
 
@@ -926,10 +1048,10 @@ def summary(st, uses) -> str:
     detail = []
     if uses['traces']:
         detail.append(f"{uses['traces']} trace(s)")
-    if uses[3]:
-        detail.append(f"{uses[3]} guess(es)")
-    if uses[4]:
-        detail.append(f"{uses[4]} nested guess(es)")
+    if uses['guess']:
+        detail.append(f"{uses['guess']} guess(es)")
+    if uses['nested']:
+        detail.append(f"{uses['nested']} nested guess(es)")
     return f"level {lv}: {LEVELS[lv]}" + (f" ({', '.join(detail)})" if detail else '')
 
 
