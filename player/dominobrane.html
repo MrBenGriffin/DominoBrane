@@ -81,6 +81,14 @@ button[disabled] { opacity: 0.45; cursor: default; }
 .dom.used { background: var(--tile); border-color: var(--tile-rim); color: var(--ink); font-weight: 700; }
 .dom.used span + span { border-left-color: var(--tile-rim); }
 .dom.dupe { border-color: var(--warn); color: var(--warn); background: transparent; }
+.numtally { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px; }
+.num { border: 1.5px solid var(--grid); border-radius: 8px; padding: 4px 6px; display: grid; gap: 1px; text-align: center; }
+.num b { font-family: var(--display); font-size: 1.15rem; }
+.num span { font-family: var(--mono); font-size: 0.75rem; color: var(--muted); }
+.num.full { border-color: var(--ok); }
+.num.full span { color: var(--ok); }
+.num.over { border-color: var(--warn); }
+.num.over span { color: var(--warn); }
 .hint-list { margin: 0; padding-left: 1.3em; display: grid; gap: 6px; font-size: 0.88rem; line-height: 1.45; }
 .hint-list code, .small code { font-family: var(--mono); font-size: 0.85em; }
 .legend { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; align-items: center; font-size: 0.82rem; color: var(--muted); }
@@ -122,6 +130,12 @@ kbd { font-family: var(--mono); font-size: 0.8em; border: 1px solid var(--grid);
         <h2>Edges</h2>
         <p class="small" style="margin:0">Tap the line between two cells to cycle: undecided → wall → link → tile → chain (tile or link) → undecided. Right-click or <kbd>Shift</kbd>-tap goes back.</p>
         <div class="legend" id="legend"></div>
+      </div>
+
+      <div class="card">
+        <h2>Numbers placed</h2>
+        <div class="numtally" id="numtally"></div>
+        <p class="small" style="margin:0" id="num-note"></p>
       </div>
 
       <div class="card">
@@ -183,7 +197,7 @@ function geometry(P) {
 }
 
 // ---------- the hint engine: a port of rate.py's basic rules, with its wording ----------
-class Contradiction extends Error {}
+class Contradiction extends Error { constructor(why) { super(why || 'a rule is broken'); this.why = why || 'a rule is broken'; } }
 
 function makeEngine(G) {
   const nd = G.dominoes.length;
@@ -271,7 +285,7 @@ function makeEngine(G) {
       if (k & D) { let d2 = 0; for (const i of bits(dm)) if (compatible(cu, cv, i)) d2 |= 1 << i; dm = d2; if (!dm) k &= ~D; }
       if (k & L && !(cu & cv)) k &= ~L;
       if (k & N && single(cu) && cu === cv) k &= ~N;
-      if (!k) throw new Contradiction();
+      if (!k) throw new Contradiction(`${G.en(e)} can be neither tile, link nor wall`);
       if (k === L) { cu = cv = cu & cv; }
       else if (k === N) { if (single(cu)) cv &= ~cu; if (single(cv)) cu &= ~cv; }
       else if (k === D) { let nu = 0, nv = 0;
@@ -279,7 +293,7 @@ function makeEngine(G) {
           if ((cu >> a) & 1 && (cv >> b) & 1) { nu |= 1 << a; nv |= 1 << b; }
           if ((cu >> b) & 1 && (cv >> a) & 1) { nu |= 1 << b; nv |= 1 << a; } }
         cu = nu; cv = nv; }
-      if (!cu || !cv) throw new Contradiction();
+      if (!cu || !cv) throw new Contradiction(`${G.cn(!cu ? u : v)} would have no number left`);
       if (k !== kind[e] || cu !== cand[u] || cv !== cand[v] || dm !== dom[e]) {
         if (notes) {
           const k0 = kind[e];
@@ -327,12 +341,13 @@ function makeEngine(G) {
           }
         }
       }
-      if (keep !== cc) { if (!keep) throw new Contradiction(); cand[c] = keep; changed = true; }
+      if (keep !== cc) { if (!keep) throw new Contradiction(`${G.cn(c)} would have no number left`); cand[c] = keep; changed = true; }
     }
     // each cell: exactly two chain edges, one tile and one link
     for (let c = 0; c < G.cells.length; c++) {
       const chain = G.inc[c].filter(e => kind[e] & (D | L)); const sure = chain.filter(e => !(kind[e] & N));
-      if (chain.length < 2 || sure.length > 2) throw new Contradiction();
+      if (chain.length < 2) throw new Contradiction(`${G.cn(c)} would be a dead end, with fewer than two ways in or out`);
+      if (sure.length > 2) throw new Contradiction(`${G.cn(c)} would have more than two chain edges`);
       if (chain.length === 2) { for (const e of chain) if (kind[e] & N) {
           noteEdge(e, kind[e], kind[e] & ~N, `${G.cn(c)} has only two possible chain edges, and needs a tile and a link`);
           kind[e] &= ~N; changed = true; } }
@@ -342,7 +357,8 @@ function makeEngine(G) {
       for (const t of [D, L]) {
         const word = t === D ? 'tile' : 'link';
         const can = G.inc[c].filter(e => kind[e] & t); const fixed = can.filter(e => kind[e] === t);
-        if (!can.length || fixed.length > 1) throw new Contradiction();
+        if (!can.length) throw new Contradiction(`${G.cn(c)} would have no possible ${word} left`);
+        if (fixed.length > 1) throw new Contradiction(`${G.cn(c)} would have two ${word}s`);
         if (fixed.length) { for (const e of can) if (e !== fixed[0]) {
             noteEdge(e, kind[e], kind[e] & ~t, `${G.cn(c)} already has its ${word} (${G.en(fixed[0])})`);
             kind[e] &= ~t; changed = true; } }
@@ -353,12 +369,12 @@ function makeEngine(G) {
     // tiles: each is used once; a tile with only one possible place goes there
     const placed = {};
     for (let e = 0; e < G.edges.length; e++) if (kind[e] === D && single(dom[e])) {
-      const i = lowbit(dom[e]); if (i in placed) throw new Contradiction(); placed[i] = e; }
+      const i = lowbit(dom[e]); if (i in placed) { const [a, b] = G.dominoes[i]; throw new Contradiction(`[${a}:${b}] would be used twice`); } placed[i] = e; }
     for (let i = 0; i < nd; i++) {
       const m = 1 << i;
       if (i in placed) { for (let e = 0; e < G.edges.length; e++) if (e !== placed[i] && dom[e] & m) { dom[e] &= ~m; changed = true; } continue; }
       const where = []; for (let e = 0; e < G.edges.length; e++) if (kind[e] & D && dom[e] & m) where.push(e);
-      if (!where.length) throw new Contradiction();
+      if (!where.length) { const [a, b] = G.dominoes[i]; throw new Contradiction(`[${a}:${b}] would have nowhere left to go`); }
       if (where.length === 1) { const e = where[0];
         if (kind[e] !== D || dom[e] !== m) { if (kind[e] !== D) { const [a, b] = G.dominoes[i];
             noteEdge(e, kind[e], D, `it is the only place the tile [${a}:${b}] can go`); }
@@ -367,14 +383,73 @@ function makeEngine(G) {
     return changed;
   }
 
+  // Counting: each number appears n+2 times; locked tiles.
+  function counting(st) {
+    ST = st; const [cand, kind, dom] = st; let changed = false; const need = G.n + 2;
+    for (let c = 0; c < G.cells.length; c++) {
+      let s = 0; for (const e of G.inc[c]) if (kind[e] & D) s |= dom[e];
+      if (single(s)) { const mine = new Set(G.inc[c]);
+        for (let e = 0; e < G.edges.length; e++) if (!mine.has(e) && dom[e] & s) { dom[e] &= ~s; changed = true; } }
+    }
+    for (let d = 0; d <= G.n; d++) {
+      const m = 1 << d; const can = []; for (let c = 0; c < G.cells.length; c++) if (cand[c] & m) can.push(c);
+      const fixed = can.filter(c => cand[c] === m);
+      if (can.length < need) throw new Contradiction(`only ${can.length} cells could hold ${d}, but it appears ${need} times`);
+      if (fixed.length > need) throw new Contradiction(`there would be more than ${need} ${d}s`);
+      if (can.length === need) { for (const c of can) if (cand[c] !== m) {
+          note(`${G.cn(c)} is ${d}: ${d} appears ${need} times, and only ${need} cells can hold it (${can.map(G.cn).join(', ')})`, c);
+          cand[c] = m; changed = true; } }
+      else if (fixed.length === need) { for (const c of can) if (cand[c] !== m) {
+          note(`${G.cn(c)} cannot be ${d}: all ${need} of the ${d}s are placed`, c); cand[c] &= ~m; changed = true; } }
+    }
+    return changed;
+  }
+
+  // Loop rule: no closed loop before every cell is in the chain.
+  function loopRule(st) {
+    ST = st; const [, kind] = st; const n = G.cells.length;
+    const parent = G.cells.map((_, i) => i), size = G.cells.map(() => 1);
+    const find = a => { while (parent[a] !== a) { parent[a] = parent[parent[a]]; a = parent[a]; } return a; };
+    for (let e = 0; e < G.edges.length; e++) if (kind[e] === D || kind[e] === L) {
+      const [u, v] = G.edges[e]; const ru = find(u), rv = find(v);
+      if (ru === rv) { if (size[ru] < n) throw new Contradiction(`the chain would close into a loop of ${size[ru]} cells, leaving others out`); continue; }
+      parent[ru] = rv; size[rv] += size[ru];
+    }
+    let changed = false;
+    for (let e = 0; e < G.edges.length; e++) {
+      const k = kind[e]; if (k === D || k === L || !(k & (D | L))) continue;
+      const [u, v] = G.edges[e]; const r = find(u);
+      if (r === find(v) && size[r] < n) {
+        const sure = []; // describe the fragment by its two ends
+        noteEdge(e, k, k & N, `${G.cn(u)} and ${G.cn(v)} are already the two ends of one piece of chain (${size[r]} cells), so joining them would close a loop too early`);
+        if (vis(k) === vis(k & N) && notes) notes.push({ text: `${G.en(e)} is not in the chain: it would close a loop of ${size[r]} cells too early`, edge: e, kind: 'wall', wall: false });
+        kind[e] = k & N; if (!kind[e]) throw new Contradiction(`${G.en(e)} must be joined, but would close a loop`); changed = true;
+      }
+    }
+    return changed;
+  }
+
   const cellsIn = t => new Set((t.split(':')[0].match(/\b[a-z]\d+\b/g) || []));
-  function hint(st0) {
-    const st = [st0[0].slice(), st0[1].slice(), st0[2].slice()];
+  const copy = st => [st[0].slice(), st[1].slice(), st[2].slice()];
+  const solvedState = st => st[0].every(single) && st[1].every(single);
+
+  // Run tiers to a fixpoint (used inside traces). Records notes if `notes` is a list.
+  function fixAll(st) {
+    for (let guard = 0; guard < 400; guard++) {
+      if (tier1(st)) continue;
+      if (counting(st)) continue;
+      if (loopRule(st)) continue;
+      return;
+    }
+  }
+
+  // The next visible step from the gentlest tier that gives one.
+  function stepFrom(st, tiers) {
     const log = [];
-    try {
+    for (const [name, f] of tiers) {
       for (let pass = 0; pass < 60; pass++) {
         notes = [];
-        const changed = tier1(st);
+        const changed = f(st);
         log.push(...notes);
         const real = notes.filter(x => !x.wall);
         if (real.length) {
@@ -382,17 +457,68 @@ function makeEngine(G) {
           let keep = log.filter(x => real.includes(x) || [...cellsIn(x.text)].some(c => cs.has(c)));
           const decided = new Set(keep.filter(x => x.kind === 'tile' || x.kind === 'link').map(x => x.text.split(' is ')[0]));
           keep = keep.filter(x => !((x.kind === 'chain' || x.wall) && decided.has(x.text.split(' is ')[0]))).slice(0, 10);
-          return { type: 'step', notes: keep, state: st };
+          return { tier: name, notes: keep };
         }
         if (!changed) break;
       }
+    }
+    return null;
+  }
+
+  // Options to try in a trace: undecided edges at chain ends first, then any undecided edge or number.
+  function options(st) {
+    const [cand, kind] = st; const out = [];
+    for (let e = 0; e < G.edges.length; e++) if (!single(kind[e])) for (const t of bits(kind[e])) {
+      const [u, v] = G.edges[e];
+      const atEnd = [u, v].some(c => G.inc[c].some(f => kind[f] === D || kind[f] === L));
+      out.push({ what: 'edge', i: e, m: 1 << t, cost: bits(kind[e]).length - (atEnd ? 0.5 : 0) });
+    }
+    for (let c = 0; c < G.cells.length; c++) if (!single(cand[c])) for (const d of bits(cand[c]))
+      out.push({ what: 'cell', i: c, m: 1 << d, cost: bits(cand[c]).length + 0.25 });
+    return out.sort((a, b) => a.cost - b.cost);
+  }
+  const describe = o => o.what === 'cell' ? `${G.cn(o.i)} is ${lowbit(o.m)}` : `${G.en(o.i)} is a ${({ 1: 'tile', 2: 'link', 4: 'plain wall (not joined)' })[o.m]}`;
+
+  function trace(st) {
+    for (const o of options(st)) {
+      const t = copy(st);
+      if (o.what === 'cell') t[0][o.i] = o.m; else t[1][o.i] = o.m;
+      notes = [];
+      try { fixAll(t); }
+      catch (err) {
+        if (!(err instanceof Contradiction)) throw err;
+        // show the steps that lead to the contradiction: those about the cells it names,
+        // or, for a loop or chain problem, the tiles and links that built the chain
+        const named = new Set(err.why.match(/\b[a-z]\d+\b/g) || []);
+        const all = notes.filter(x => !x.wall);
+        let rel = named.size ? all.filter(x => [...cellsIn(x.text)].some(c => named.has(c))) : all.filter(x => x.kind === 'tile' || x.kind === 'link');
+        if (!rel.length) rel = all;
+        const steps = rel.map(x => x.text);
+        notes = null;
+        const after = copy(st);
+        if (o.what === 'cell') after[0][o.i] &= ~o.m; else after[1][o.i] &= ~o.m;
+        return { option: o, steps: steps.slice(-6), skipped: Math.max(0, steps.length - 6), why: err.why, state: after };
+      }
+    }
+    notes = null;
+    return null;
+  }
+
+  function hint(st0) {
+    const st = copy(st0);
+    try {
+      const step = stepFrom(st, [['basics', tier1], ['counting', counting], ['loop rule', loopRule]]);
+      if (step) return { type: 'step', tier: step.tier, notes: step.notes, state: st };
+      if (solvedState(st)) return { type: 'none', state: st };
+      const tr = trace(st);
+      if (tr) return { type: 'trace', trace: tr, state: tr.state };
       return { type: 'none', state: st };
     } catch (err) {
-      if (err instanceof Contradiction) return { type: 'contradiction' };
+      if (err instanceof Contradiction) return { type: 'contradiction', why: err.why };
       throw err;
     } finally { notes = null; }
   }
-  return { hint, tier1 };
+  return { hint, tier1, counting, loopRule, describe };
 }
 
 // ---------- app state ----------
@@ -465,7 +591,22 @@ function solved() {
   return true;
 }
 
-function renderAll() { renderBoard(); renderTally(); renderStatus(); }
+function renderAll() { renderBoard(); renderTally(); renderNumbers(); renderStatus(); }
+
+function renderNumbers() {
+  const box = document.getElementById('numtally'); box.innerHTML = '';
+  const need = P.n + 2;
+  for (let d = 0; d <= P.n; d++) {
+    let set = 0, could = 0;
+    for (let c = 0; c < G.cells.length; c++) { if (cand[c] === 1 << d) set++; if (cand[c] & (1 << d)) could++; }
+    const div = document.createElement('div');
+    div.className = 'num' + (set > need ? ' over' : set === need ? ' full' : '');
+    div.innerHTML = `<b>${d}</b><span>${set}/${need} set</span><span>${could} could</span>`;
+    div.title = `${set} cells are ${d}; ${could} cells could still be ${d}; ${d} appears ${need} times`;
+    box.appendChild(div);
+  }
+  document.getElementById('num-note').textContent = `Each number appears ${need} times. When "could" reaches ${need}, every one of those cells must hold it.`;
+}
 
 function renderBoard() {
   const svg = document.getElementById('board');
@@ -670,10 +811,20 @@ function doHint() {
     r.notes.forEach(x => { if (x.edge !== undefined) edges.add(x.edge); if (x.cell !== undefined) cells.add(x.cell); });
     highlight = { cells: [...cells], edges: [...edges] };
     pendingHint = { cand: r.state[0].slice(), kind: r.state[1].map(toMark) };
-    setHintOut('<b>Next steps</b>, each following from the ones before:<ol class="hint-list">' + r.notes.map(x => `<li>${fmt(x.text)}</li>`).join('') + '</ol>');
+    const tierNote = { basics: '', counting: ' (counting)', 'loop rule': ' (loop rule)' }[r.tier] || '';
+    setHintOut(`<b>Next steps${tierNote}</b>, each following from the ones before:<ol class="hint-list">` + r.notes.map(x => `<li>${fmt(x.text)}</li>`).join('') + '</ol>');
+    document.getElementById('apply').disabled = false;
+  } else if (r.type === 'trace') {
+    const tr = r.trace, o = tr.option;
+    highlight = o.what === 'edge' ? { cells: [], edges: [o.i] } : { cells: [o.i], edges: [] };
+    pendingHint = { cand: r.state[0].slice(), kind: r.state[1].map(toMark) };
+    setHintOut(`<b>No direct step is left, so try a what-if.</b> Suppose ${fmt(E.describe(o))}. Then:` +
+      '<ol class="hint-list">' + (tr.skipped ? `<li>…${tr.skipped} more step${tr.skipped > 1 ? 's' : ''}…</li>` : '') +
+      tr.steps.map(t => `<li>${fmt(t)}</li>`).join('') + `<li><b>Contradiction:</b> ${fmt(tr.why)}.</li></ol>` +
+      `So it is <b>not</b> true that ${fmt(E.describe(o))}.`);
     document.getElementById('apply').disabled = false;
   } else if (r.type === 'contradiction') {
-    setHintOut('These marks break a rule somewhere. Try <b>Check</b>, or undo the last change.');
+    setHintOut(`These marks break a rule somewhere (${fmt(r.why)}). Try <b>Check</b>, or undo the last change.`);
   } else {
     // no basic step: offer one true mark from the solution
     const truth = P.tiles.map(([x1, y1, x2, y2]) => G.edgeBetween(G.idx[x1 + ',' + y1], G.idx[x2 + ',' + y2]));
@@ -681,7 +832,7 @@ function doHint() {
     if (e === undefined) { setHintOut('Every tile is marked. Set the remaining numbers.'); renderAll(); return; }
     highlight = { cells: [], edges: [e] };
     pendingHint = { cand: cand.slice(), kind: kind.slice() }; pendingHint.kind[e] = D;
-    setHintOut(`No basic step is left from here: this puzzle needs a harder kind of reasoning next (counting, the shape of a digit, or tracing the chain). One mark from the solution: <code>${G.en(e)}</code> is a tile.`);
+    setHintOut(`Nothing short is left from here: the next step needs the shape of a whole digit, or a longer what-if. One mark from the solution: <code>${G.en(e)}</code> is a tile.`);
     document.getElementById('apply').disabled = false;
   }
   renderAll();
