@@ -161,6 +161,26 @@ class Rater:
 
     bg = None   # background (not visible on the board) reasons, kept to explain visible ones
 
+    def placed_at(self, i):
+        """Edge where domino i is already placed, or None."""
+        kind, dom = self._st[1], self._st[2]
+        for f in range(len(self.edges)):
+            if kind[f] == D and dom[f] == 1 << i:
+                return f
+        return None
+
+    def tile_reason(self, e, o, removed, co):
+        """Why values `removed` cannot sit opposite partner o (candidates co) on tile edge e."""
+        parts = []
+        for x in bits(removed):
+            said = []
+            for a, b in sorted({tuple(sorted((x, y))) for y in bits(co)}):
+                f = self.placed_at(self.dominoes.index((a, b)))
+                said.append(f'[{a}:{b}], already placed at {self.en(f)}' if f is not None and f != e
+                            else f'[{a}:{b}], which cannot go here')
+            parts.append(f'{x} would make ' + ' or '.join(said))
+        return f'it shares a tile with {self.cn(o)}, where ' + '; '.join(parts)
+
     def why_not(self, e, t):
         """Why edge e cannot (any longer) be of kind t, from the current state."""
         cand, kind, dom = self._st
@@ -246,12 +266,15 @@ class Rater:
                            'the numbers cannot match' if k0 & L and not k & L else
                            'same-number neighbours are always joined (rule 2)')
                     self.note_edge(e, k0, k, msg)
-                    why = {L: 'they are linked, so equal', N: 'they are not joined, so they differ (rule 2)',
-                           D: 'they form a tile, and only some tiles are still unused'}.get(k, 'of their edge')
+                    why = {L: 'they are linked, so equal', N: 'they are not joined, so they differ (rule 2)'}
                     for c, old, new in ((u, cand[u], cu), (v, cand[v], cv)):
                         if old != new:
-                            self.note(f'{self.cn(c)} is {self.ds(new)} (was {self.ds(old)}): next to '
-                                      f'{self.cn(v if c == u else u)}, and {why}')
+                            o = v if c == u else u
+                            if k == D:
+                                reason = self.tile_reason(e, o, old & ~new, cand[o])
+                            else:
+                                reason = f'next to {self.cn(o)}, and {why.get(k, "of their edge")}'
+                            self.note(f'{self.cn(c)} is {self.ds(new)} (was {self.ds(old)}): {reason}')
                 kind[e], cand[u], cand[v], dom[e] = k, cu, cv, dm
                 changed = True
 
