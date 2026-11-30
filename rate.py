@@ -1250,7 +1250,8 @@ class Rater:
                                 set(re.findall(r'\b[a-z]\d+\b', n.split(':')[0])) & cells]
                         # an 'in the chain' step is superseded if the same edge is later shown as tile or link
                         decided = {n.split(' is ')[0] for n in keep if ' is a tile:' in n or ' is a link:' in n}
-                        keep = [n for n in keep if not (' is in the chain' in n and n.split(' is ')[0] in decided)]
+                        keep = [n for n in keep if not ((' is in the chain' in n or ' is a wall:' in n)
+                                                        and n.split(' is ')[0] in decided)]
                         keep = keep[:max_notes]
                         hidden = len([n for n in log if ' is a wall:' in n and n not in keep])
                         self.last_hint_state = st
@@ -1273,9 +1274,11 @@ class Rater:
         self.deadline = time.time() + time_limit if time_limit else None
         st = self.copy(self.start)
         uses = dict.fromkeys(['basics', 'counting', 'snake', 'shapes', 'trace', 'traces', 'guess', 'nested'], 0)
+        uses['rounds'] = 0
         log = []
         try:
             while True:
+                uses['rounds'] += 1
                 if self.tier1(st, full=False):
                     uses['basics'] += 1
                     continue
@@ -1351,6 +1354,7 @@ def summary(st, uses) -> str:
         detail.append(f"{uses['guess']} guess(es)")
     if uses['nested']:
         detail.append(f"{uses['nested']} nested guess(es)")
+    detail.append(f"{uses.get('rounds', 0)} rounds")
     return f"level {lv}: {LEVELS[lv]}" + (f" ({', '.join(detail)})" if detail else '')
 
 

@@ -1,0 +1,50 @@
+2-DominoBrane T1  (4 clues; rater level 0: basics (6 rounds); generator seed 7)
+
+╔═══════╦═══╗
+║ 1   2 ║ 2 ║
+╠═══════╣   ║
+║ 1   1 ║ 2 ║
+╠═══════╬═══╣
+║ 0   1 ║ 2 ║
+╠═══════╣   ║
+║ 0   0 ║ 0 ║
+╚═══════╩═══╝
+
+
+2-DominoBrane T2  (3 clues; rater level 0: basics (6 rounds); generator seed 10)
+
+╔═══╦═══════╗
+║ 1 ║ 1   0 ║
+║   ╠═══════╣
+║ 1 ║ 0   0 ║
+╠═══╬═══════╣
+║ 1 ║ 0   2 ║
+║   ╠═══════╣
+║ 2 ║ 2   2 ║
+╚═══╩═══════╝
+
+
+2-DominoBrane T3  (3 clues; rater level 0: basics (7 rounds); generator seed 4)
+
+╔═══════╦═══╗
+║ 1   1 ║ 1 ║
+╠═══════╣   ║
+║ 1   0 ║ 2 ║
+╠═══════╬═══╣
+║ 0   0 ║ 2 ║
+╠═══════╣   ║
+║ 0   2 ║ 2 ║
+╚═══════╩═══╝
+
+
+2-DominoBrane T4  (3 clues; rater level 3: digit shapes (11 rounds); generator seed 1)
+
+╔═══════╦═══╗
+║ 2   1 ║ 1 ║
+╠═══════╣   ║
+║ 2   2 ║ 1 ║
+╠═══════╬═══╣
+║ 0   2 ║ 1 ║
+╠═══════╣   ║
+║ 0   0 ║ 0 ║
+╚═══════╩═══╝

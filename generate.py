@@ -84,13 +84,18 @@ def is_unique(b: Brane, values, clues: set[int], workers: int, seed: int):
     return status == cp_model.INFEASIBLE, s.wall_time
 
 
-def rated_level(b: Brane, values, clues, time_limit):
+def rated(b: Brane, values, clues, time_limit):
+    """(level, rounds) for the puzzle with these clues."""
     grid = [[values[b.idx[x, y]] if b.idx[x, y] in clues else None for x in range(b.w)] for y in range(b.h)]
     st, uses, _ = rate.Rater(grid).rate(time_limit=time_limit)
-    return rate.level(st, uses)
+    return rate.level(st, uses), uses['rounds']
 
 
-def reduce_clues(b: Brane, layout, rng, symmetry, workers, verbose, target=None, rate_limit=10):
+def rated_level(b: Brane, values, clues, time_limit):
+    return rated(b, values, clues, time_limit)[0]
+
+
+def reduce_clues(b: Brane, layout, rng, symmetry, workers, verbose, target=None, rate_limit=10, max_rounds=None):
     values, pairs = layout
     b.block(values, pairs)  # any solution found from now on is a *different* layout
     clues = set(range(len(b.cells)))
@@ -101,8 +106,9 @@ def reduce_clues(b: Brane, layout, rng, symmetry, workers, verbose, target=None,
     for g in groups:
         trial = clues - set(g)
         unique, t = is_unique(b, values, trial, workers, rng.randrange(1 << 30))
-        if unique and target is not None:
-            unique = rated_level(b, values, trial, rate_limit) <= target
+        if unique and (target is not None or max_rounds is not None):
+            lv, rounds = rated(b, values, trial, rate_limit)
+            unique = (target is None or lv <= target) and (max_rounds is None or rounds <= max_rounds)
         if unique:
             clues = trial
         if verbose:
@@ -138,6 +144,8 @@ def main(argv=None):
     ap.add_argument('--target', type=int, default=None,
                     help='hardest rater level allowed (0 basics, 1 counting, 2 snake rules, 3 digit shapes, 4-6 trace depth 1-3, '
                          '7 guess); default: no limit, just unique')
+    ap.add_argument('--max-rounds', type=int, default=None,
+                    help='keep the solve short: at most this many rater rounds (deduction sweeps)')
     ap.add_argument('--rate-limit', type=float, default=10, help='seconds allowed per rating (default 10)')
     ap.add_argument('-v', '--verbose', action='store_true')
     args = ap.parse_args(argv)
@@ -152,7 +160,8 @@ def main(argv=None):
         b = Brane([[None] * w for _ in range(h)])
         layout = random_layout(b, rng, args.workers)
         t1 = time.time()
-        clues = reduce_clues(b, layout, rng, args.symmetry, args.workers, args.verbose, args.target, args.rate_limit)
+        clues = reduce_clues(b, layout, rng, args.symmetry, args.workers, args.verbose, args.target, args.rate_limit,
+                             args.max_rounds)
         if clues is not None:
             break
         print(f"  layout {attempt + 1} is ambiguous even with every number given; trying another", file=sys.stderr)
