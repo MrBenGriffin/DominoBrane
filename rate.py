@@ -182,6 +182,40 @@ class Rater:
             parts.append(f'{x} would make ' + ' or '.join(said))
         return f'it shares a tile with {self.cn(o)}, where ' + '; '.join(parts)
 
+    def no_link_reason(self, c, ds_):
+        """Why numbers ds_ at cell c have no possible link partner."""
+        cand, kind, _ = self._st
+        opts = []
+        for e in self.inc[c]:
+            u, v = self.edges[e]
+            o = v if u == c else u
+            if kind[e] & L:
+                opts.append(f'{self.cn(o)} ({self.ds(cand[o])})')
+        if not opts:
+            return 'none of its neighbours can be its link'
+        return 'the neighbours it could link to are ' + ', '.join(opts) + ', none of which can be ' + '/'.join(map(str, ds_))
+
+    def no_tile_reason(self, c, d):
+        """Why number d at cell c cannot complete any unused tile with a neighbour."""
+        cand, kind, dom = self._st
+        parts = []
+        for e in self.inc[c]:
+            u, v = self.edges[e]
+            o = v if u == c else u
+            if not kind[e] & D:
+                continue
+            said = []
+            for y in bits(cand[o]):
+                a, b = sorted((d, y))
+                i = self.dominoes.index((a, b))
+                f = self.placed_at(i)
+                said.append(f'[{a}:{b}] already at {self.en(f)}' if f is not None and f != e
+                            else f'[{a}:{b}] cannot go there')
+            parts.append(f'{self.cn(o)} ({self.ds(cand[o])}): ' + ', '.join(said))
+        if not parts:
+            return 'it has no possible tile partner left'
+        return 'its possible partners give only used tiles - ' + '; '.join(parts)
+
     def why_not(self, e, t):
         """Why edge e cannot (any longer) be of kind t, from the current state."""
         cand, kind, dom = self._st
@@ -191,6 +225,10 @@ class Rater:
             for f in self.inc[x]:
                 if f != e and kind[f] == t:
                     return f'{self.cn(x)} already has its {word} ({self.en(f)})'
+        for x in (u, v):
+            sure = [f for f in self.inc[x] if f != e and kind[f] & (D | L) and not kind[f] & N]
+            if len(sure) >= 2:
+                return f'{self.cn(x)} already has both its chain edges ({" and ".join(self.en(f) for f in sure)})'
         if t == L and not cand[u] & cand[v]:
             return 'the numbers cannot match'
         if t == D and not any(self.compatible(cand[u], cand[v], i) for i in bits(dom[e])):
@@ -323,7 +361,12 @@ class Rater:
                             'rule2': 'it would have two same-number neighbours outside its tile (rule 2)'}
                     for r in ('link', 'tile', 'rule2'):
                         ds_ = [d for d, rr in reasons.items() if rr == r]
-                        if ds_:
+                        if r == 'tile':
+                            for d in ds_:
+                                self.note(f'{self.cn(c)} cannot be {d}: {self.no_tile_reason(c, d)}')
+                        elif r == 'link' and ds_:
+                            self.note(f'{self.cn(c)} cannot be {"/".join(map(str, ds_))}: {self.no_link_reason(c, ds_)}')
+                        elif ds_:
                             self.note(f'{self.cn(c)} cannot be {"/".join(map(str, ds_))}: {text[r]}')
             if keep != cc:
                 if not keep:
