@@ -216,6 +216,17 @@ class Rater:
             return 'it has no possible tile partner left'
         return 'its possible partners give only used tiles - ' + '; '.join(parts)
 
+    def used_tiles_reason(self, e, cu, cv):
+        """Why no unused tile fits edge e with candidates cu, cv: name the tiles and where they are."""
+        tiles = sorted({tuple(sorted((a, b))) for a in bits(cu) for b in bits(cv)})
+        where = []
+        for a, b in tiles:
+            f = self.placed_at(self.dominoes.index((a, b)))
+            where.append(f'[{a}:{b}] (at {self.en(f)})' if f is not None and f != e else f'[{a}:{b}] (cannot go here)')
+        if len(where) == 1:
+            return f'the only possible tile, {where[0]}, is already used'
+        return 'the possible tiles ' + ', '.join(where[:-1]) + ' and ' + where[-1] + ' are already used'
+
     def why_not(self, e, t):
         """Why edge e cannot (any longer) be of kind t, from the current state."""
         cand, kind, dom = self._st
@@ -232,7 +243,7 @@ class Rater:
         if t == L and not cand[u] & cand[v]:
             return 'the numbers cannot match'
         if t == D and not any(self.compatible(cand[u], cand[v], i) for i in bits(dom[e])):
-            return 'no unused tile fits those numbers'
+            return self.used_tiles_reason(e, cand[u], cand[v])
         return 'ruled out earlier'
 
     def note_edge(self, e, old, new, msg):
@@ -300,7 +311,7 @@ class Rater:
             if (k, cu, cv, dm) != (kind[e], cand[u], cand[v], dom[e]):
                 if self.notes is not None:
                     k0 = kind[e]
-                    msg = ('no unused tile fits those numbers' if k0 & D and not k & D else
+                    msg = (self.used_tiles_reason(e, cu, cv) if k0 & D and not k & D else
                            'the numbers cannot match' if k0 & L and not k & L else
                            'same-number neighbours are always joined (rule 2)')
                     self.note_edge(e, k0, k, msg)
@@ -1214,34 +1225,36 @@ class Rater:
                 errs.append(f'{self.en(e)} is marked as excluding {name}, but it can be {name}')
         return errs
 
-    def hint(self, st, max_notes=6):
+    def hint(self, st, max_notes=10):
         """The next gentlest step from this state: (tier name, [reasons])."""
         st = self.copy(st)
         steps = [('basics', lambda t: self.tier1(t, full=False)), ('counting', lambda t: self.tier1(t, full=True)),
                  ('snake rules', self.tier2), ('digit shapes', self.digit_rule)]
         try:
-            walls = []
+            import re
+            log = []          # every visible step so far, in the order it was found
             self.bg = []
             for name, f in steps:
                 for _ in range(50):
                     self.notes = []
                     if not f(st):
                         break
+                    log += self.notes
                     real = [n for n in self.notes if ' is a wall:' not in n]
-                    walls += [n for n in self.notes if ' is a wall:' in n]
                     if real:
-                        import re
-                        shown, out = set(), []
-                        for n in real[:max_notes]:
-                            # explain with the background and wall steps that touch the same cells, earliest first
-                            cells = set(re.findall(r'\b[a-z]\d+\b', n.split(':')[0]))
-                            out.append(n)
-                            for b in self.bg + walls:
-                                if b not in shown and cells & set(re.findall(r'\b[a-z]\d+\b', b.split(':')[0])):
-                                    out.append('  because ' + b)
-                                    shown.add(b)
-                        hidden = len([w for w in walls if w not in shown])
+                        # keep the real steps, plus earlier walls that touch the same cells
+                        cells = set()
+                        for n in real:
+                            cells |= set(re.findall(r'\b[a-z]\d+\b', n.split(':')[0]))
+                        keep = [n for n in log if n in real or
+                                set(re.findall(r'\b[a-z]\d+\b', n.split(':')[0])) & cells]
+                        # an 'in the chain' step is superseded if the same edge is later shown as tile or link
+                        decided = {n.split(' is ')[0] for n in keep if ' is a tile:' in n or ' is a link:' in n}
+                        keep = [n for n in keep if not (' is in the chain' in n and n.split(' is ')[0] in decided)]
+                        keep = keep[:max_notes]
+                        hidden = len([n for n in log if ' is a wall:' in n and n not in keep])
                         self.last_hint_state = st
+                        out = [f'{i}. {n}' for i, n in enumerate(keep, 1)]
                         return name, out + ([f'(also {hidden} other obvious wall(s) filled in)'] if hidden else [])
             tr = self.trace(st)
             if tr:
@@ -1393,7 +1406,7 @@ def hint_main(puzzle_path, board_path):
     tier, notes = r.hint(st)
     print(f'Next ({tier}):')
     for n in notes:
-        print(('    ' if n.startswith('  because') else '  - ') + n.strip())
+        print('  ' + n)
     if r.last_hint_state is not None:
         print('\nBoard after this step:')
         print(r.board(r.last_hint_state))
