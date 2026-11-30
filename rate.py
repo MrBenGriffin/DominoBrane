@@ -161,11 +161,32 @@ class Rater:
 
     bg = None   # background (not visible on the board) reasons, kept to explain visible ones
 
+    def why_not(self, e, t):
+        """Why edge e cannot (any longer) be of kind t, from the current state."""
+        cand, kind, dom = self._st
+        u, v = self.edges[e]
+        word = 'tile' if t == D else 'link'
+        for x in (u, v):
+            for f in self.inc[x]:
+                if f != e and kind[f] == t:
+                    return f'{self.cn(x)} already has its {word} ({self.en(f)})'
+        if t == L and not cand[u] & cand[v]:
+            return 'the numbers cannot match'
+        if t == D and not any(self.compatible(cand[u], cand[v], i) for i in bits(dom[e])):
+            return 'no unused tile fits those numbers'
+        return 'ruled out earlier'
+
     def note_edge(self, e, old, new, msg):
         if self.notes is None:
             return
         if self.vis(old) != self.vis(new):
-            self.notes.append(f'{self.en(e)} is {"a " if self.vis(new) != "open" else ""}{self.vis(new)}: {msg}')
+            extra = ''
+            if new in (D, L):
+                other = L if new == D else D
+                why = self.why_not(e, other)
+                if why not in msg:
+                    extra = f"; and it cannot be a {'link' if other == L else 'tile'}: {why}"
+            self.notes.append(f'{self.en(e)} is {"a " if self.vis(new) != "open" else ""}{self.vis(new)}: {msg}{extra}')
         elif not new & N and old & N:
             self.bg.append(f'{self.en(e)} must be in the chain: {msg}')
 
@@ -178,6 +199,7 @@ class Rater:
         if self.deadline and time.time() > self.deadline:
             raise OutOfTime
         cand, kind, dom = st
+        self._st = st
         changed = False
         nd = len(self.dominoes)
 
@@ -1124,11 +1146,11 @@ class Rater:
                         for n in real[:max_notes]:
                             # explain with the background and wall steps that touch the same cells, earliest first
                             cells = set(re.findall(r'\b[a-z]\d+\b', n.split(':')[0]))
+                            out.append(n)
                             for b in self.bg + walls:
                                 if b not in shown and cells & set(re.findall(r'\b[a-z]\d+\b', b.split(':')[0])):
                                     out.append('  because ' + b)
                                     shown.add(b)
-                            out.append(n)
                         hidden = len([w for w in walls if w not in shown])
                         self.last_hint_state = st
                         return name, out + ([f'(also {hidden} other obvious wall(s) filled in)'] if hidden else [])
