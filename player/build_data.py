@@ -73,6 +73,21 @@ def main():
         f.write(new)
     print(f'embedded {len(data)} puzzles into {os.path.relpath(PAGE, ROOT)}')
 
+    # Standalone copy for GitHub Pages (docs/index.html): the artifact page relies on its host for
+    # the document skeleton, so wrap it here.
+    site = os.path.join(ROOT, 'docs', 'index.html')
+    os.makedirs(os.path.dirname(site), exist_ok=True)
+    page_body = new.replace('<meta name="claude:viewport-fit-sides" content="cover">\n', '')
+    cut = page_body.index('<div class="wrap">')
+    head, body = page_body[:cut], page_body[cut:]
+    with open(site, 'w', encoding='utf-8') as f:
+        f.write('<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
+                '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+                '<meta name="description" content="DominoBrane: fit a full set of dominoes into one closed chain.">\n'
+                '<style>body{margin:0;font-size:14px}[hidden]{display:none!important}</style>\n'
+                + head + '</head>\n<body>\n' + body + '\n</body>\n</html>\n')
+    print(f'wrote {os.path.relpath(site, ROOT)}')
+
 
 if __name__ == '__main__':
     main()
