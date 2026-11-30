@@ -74,6 +74,9 @@ def main():
     print(f'embedded {len(data)} puzzles into {os.path.relpath(PAGE, ROOT)}')
 
     # The puzzle bank (daily puzzle and field): puzzles/bank/bank-<size>.jsonl -> bank.json beside the page
+    # Puzzles the page's hint engine cannot finish (its what-ifs are shallower than rate.py's);
+    # kept in the jsonl bank, left off the page.
+    HINT_STALLS = {40069, 40039, 40270}
     bank = {}
     for size in (4, 6):
         src = os.path.join(ROOT, 'puzzles', 'bank', f'bank-{size}.jsonl')
@@ -83,7 +86,7 @@ def main():
         with open(src, encoding='utf-8') as f:
             for line in f:
                 r = json.loads(line)
-                if 'sol' in r and r['level'] <= 6:      # solvable without guessing
+                if 'sol' in r and r['level'] <= 6 and r['seed'] not in HINT_STALLS:      # solvable without guessing
                     recs.append({'seed': r['seed'], 'level': r['level'], 'rounds': r['rounds'],
                                  'clues': r['clues'], 'sol': r['sol'], 'tiles': r['tiles']})
         recs.sort(key=lambda r: (r['level'], r['rounds'], r['seed']))
