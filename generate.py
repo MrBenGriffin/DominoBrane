@@ -1,0 +1,161 @@
+# Copyright 2021 Ben Griffin; All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+"""
+DominoBrane puzzle generator.
+
+1. Build a random valid layout (randomised search on an empty grid, seeded
+   with a few random cell values).
+2. Starting from all cells given, remove clues (singly, or in symmetric
+   groups) in random order, keeping a removal only if the layout stays unique.
+   The result is locally minimal: no remaining clue (group) can be removed.
+
+Uniqueness checks reuse one model: the known layout is blocked, and the
+current clues are passed as assumptions; INFEASIBLE means unique.
+"""
+import argparse
+import random
+import sys
+import time
+
+from ortools.sat.python import cp_model
+
+from brane import Brane
+
+
+def make_solver(seed, workers, time_limit=None):
+    s = cp_model.CpSolver()
+    s.parameters.random_seed = seed
+    s.parameters.randomize_search = True
+    s.parameters.num_workers = workers
+    if time_limit:
+        s.parameters.max_time_in_seconds = time_limit
+    return s
+
+
+def random_layout(b: Brane, rng: random.Random, workers: int, seeds: int = 3):
+    """Find a random layout, fixing `seeds` random cells to random values first."""
+    for attempt in range(100):
+        b.model.clear_assumptions()
+        cells = rng.sample(range(len(b.cells)), seeds)
+        b.model.add_assumptions([b.x[c][rng.randint(0, b.n)] for c in cells])
+        s = make_solver(rng.randrange(1 << 30), workers, time_limit=30)
+        if s.solve(b.model) in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+            b.model.clear_assumptions()
+            return b.layout(s)
+    raise RuntimeError("could not find a random layout")
+
+
+def groups_for(b: Brane, symmetry: str) -> list[list[int]]:
+    """Partition cells into removal groups under the chosen symmetry."""
+    seen, groups = set(), []
+    for (x, y) in b.cells:
+        if symmetry == 'mirror':
+            orbit = {(x, y), (b.w - 1 - x, y)}
+        elif symmetry == 'rotate':
+            orbit = {(x, y), (b.w - 1 - x, b.h - 1 - y)}
+        elif symmetry == 'both':
+            orbit = {(x, y), (b.w - 1 - x, y), (x, b.h - 1 - y), (b.w - 1 - x, b.h - 1 - y)}
+        else:
+            orbit = {(x, y)}
+        key = frozenset(orbit)
+        if key not in seen:
+            seen.add(key)
+            groups.append(sorted(b.idx[c] for c in orbit))
+    return groups
+
+
+def is_unique(b: Brane, values, clues: set[int], workers: int, seed: int):
+    b.model.clear_assumptions()
+    b.model.add_assumptions([b.x[c][values[c]] for c in sorted(clues)])
+    s = make_solver(seed, workers, time_limit=60)
+    status = s.solve(b.model)
+    return status == cp_model.INFEASIBLE, s.wall_time
+
+
+def reduce_clues(b: Brane, layout, rng, symmetry, workers, verbose):
+    values, pairs = layout
+    b.block(values, pairs)  # any solution found from now on is a *different* layout
+    clues = set(range(len(b.cells)))
+    groups = groups_for(b, symmetry)
+    rng.shuffle(groups)
+    for g in groups:
+        trial = clues - set(g)
+        unique, t = is_unique(b, values, trial, workers, rng.randrange(1 << 30))
+        if unique:
+            clues = trial
+        if verbose:
+            print(f"  {'-' if unique else 'keep'} {[b.cells[c] for c in g]}  ({len(clues)} clues, {t:.2f}s)",
+                  file=sys.stderr)
+    return clues
+
+
+def render_clues(b: Brane, values, clues) -> str:
+    w = b.w
+    top = '╔' + '╦'.join(['═══'] * w) + '╗'
+    mid = '╠' + '╬'.join(['═══'] * w) + '╣'
+    bot = '╚' + '╩'.join(['═══'] * w) + '╝'
+    rows = []
+    for y in range(b.h):
+        cells = []
+        for x in range(w):
+            c = b.idx[x, y]
+            cells.append(f' {values[c]} ' if c in clues else '   ')
+        rows.append('║' + '║'.join(cells) + '║')
+    return '\n'.join([top] + [r + '\n' + mid for r in rows[:-1]] + [rows[-1], bot])
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--size', type=int, default=6, help='double-n set (default 6)')
+    ap.add_argument('--symmetry', choices=['none', 'mirror', 'rotate', 'both'], default='none',
+                    help='remove clues in symmetric groups')
+    ap.add_argument('--seed', type=int, default=None, help='random seed (reproducible with --workers 1)')
+    ap.add_argument('--workers', type=int, default=8)
+    ap.add_argument('--title', default=None, help='title line for the output')
+    ap.add_argument('--out', default=None, help='write puzzle file here (default stdout)')
+    ap.add_argument('-v', '--verbose', action='store_true')
+    args = ap.parse_args(argv)
+
+    seed = args.seed if args.seed is not None else random.randrange(1 << 30)
+    rng = random.Random(seed)
+    n = args.size
+    w, h = n + 1, n + 2
+    t0 = time.time()
+
+    b = Brane([[None] * w for _ in range(h)])
+    layout = random_layout(b, rng, args.workers)
+    t1 = time.time()
+    clues = reduce_clues(b, layout, rng, args.symmetry, args.workers, args.verbose)
+    t2 = time.time()
+
+    # independent verification with a fresh model and hard clues
+    values = layout[0]
+    hard = [[values[b.idx[x, y]] if b.idx[x, y] in clues else None for x in range(w)] for y in range(h)]
+    found, complete = Brane(hard).solve(max_layouts=2, workers=args.workers, verbose=False)
+    assert complete and len(found) == 1, "verification failed"
+
+    title = args.title or f"{n}-DominoBrane (seed {seed}, {args.symmetry}, {len(clues)} clues)"
+    text = f"{title}\n\n{b.draw(*layout)}\n\n{render_clues(b, values, clues)}\n"
+    if args.out:
+        with open(args.out, 'w', encoding='utf-8') as f:
+            f.write(text)
+    else:
+        print(text)
+    print(f"seed {seed}: layout {t1 - t0:.2f}s, reduction {t2 - t1:.2f}s, "
+          f"{len(clues)}/{w * h} clues, verified unique", file=sys.stderr)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
