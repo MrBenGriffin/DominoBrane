@@ -140,6 +140,37 @@ class Rater:
         return ((cu >> a) & 1 and (cv >> b) & 1) or ((cu >> b) & 1 and (cv >> a) & 1)
 
     deadline = None
+    notes = None   # when a list, tier1 records human-readable reasons for visible changes
+
+    def cn(self, c):
+        return '(%d,%d)' % self.cells[c]
+
+    def en(self, e):
+        u, v = self.edges[e]
+        return f'{self.cn(u)}-{self.cn(v)}'
+
+    @staticmethod
+    def ds(m):
+        return '/'.join(str(d) for d in bits(m))
+
+    @staticmethod
+    def vis(k):
+        """How an edge kind shows on the board."""
+        return 'tile' if k == D else 'link' if k == L else 'wall' if not k & D else 'open'
+
+    bg = None   # background (not visible on the board) reasons, kept to explain visible ones
+
+    def note_edge(self, e, old, new, msg):
+        if self.notes is None:
+            return
+        if self.vis(old) != self.vis(new):
+            self.notes.append(f'{self.en(e)} is {"a " if self.vis(new) != "open" else ""}{self.vis(new)}: {msg}')
+        elif not new & N and old & N:
+            self.bg.append(f'{self.en(e)} must be in the chain: {msg}')
+
+    def note(self, msg):
+        if self.notes is not None:
+            self.notes.append(msg)
 
     def tier1(self, st, full=True):
         """Basic rules; with full=True also the counting rules (locked dominoes, number tallies)."""
@@ -186,6 +217,18 @@ class Rater:
             if not cu or not cv:
                 raise Contradiction
             if (k, cu, cv, dm) != (kind[e], cand[u], cand[v], dom[e]):
+                if self.notes is not None:
+                    k0 = kind[e]
+                    msg = ('no unused tile fits those numbers' if k0 & D and not k & D else
+                           'the numbers cannot match' if k0 & L and not k & L else
+                           'same-number neighbours are always joined (rule 2)')
+                    self.note_edge(e, k0, k, msg)
+                    why = {L: 'they are linked, so equal', N: 'they are not joined, so they differ (rule 2)',
+                           D: 'they form a tile, and only some tiles are still unused'}.get(k, 'of their edge')
+                    for c, old, new in ((u, cand[u], cu), (v, cand[v], cv)):
+                        if old != new:
+                            self.note(f'{self.cn(c)} is {self.ds(new)} (was {self.ds(old)}): next to '
+                                      f'{self.cn(v if c == u else u)}, and {why}')
                 kind[e], cand[u], cand[v], dom[e] = k, cu, cv, dm
                 changed = True
 
@@ -215,6 +258,11 @@ class Rater:
                         fixed_same += 1
                 if link_ok and dom_ok and fixed_same <= 1:
                     keep |= m
+                elif self.notes is not None:
+                    why = ('no neighbour could link to it with the same number' if not link_ok else
+                           'no neighbour could complete an unused tile with it' if not dom_ok else
+                           'it would have two same-number neighbours outside its tile (rule 2)')
+                    self.note(f'{self.cn(c)} cannot be {d}: {why}')
             if keep != cc:
                 if not keep:
                     raise Contradiction
@@ -230,11 +278,15 @@ class Rater:
             if len(chain) == 2:
                 for e in chain:
                     if kind[e] & N:
+                        self.note_edge(e, kind[e], kind[e] & ~N, f'{self.cn(c)} has only two possible '
+                                       f'chain edges, and needs a tile and a link')
                         kind[e] &= ~N
                         changed = True
             elif len(sure) == 2:
                 for e in chain:
                     if e not in sure:
+                        self.note_edge(e, kind[e], N, f'{self.cn(c)} already has both its chain edges '
+                                                      f'({" and ".join(self.en(f) for f in sure)})')
                         kind[e] = N
                         changed = True
             for t in (D, L):
@@ -242,12 +294,16 @@ class Rater:
                 fixed = [e for e in can if kind[e] == t]
                 if not can or len(fixed) > 1:
                     raise Contradiction
+                word = 'tile' if t == D else 'link'
                 if fixed:
                     for e in can:
                         if e != fixed[0]:
+                            self.note_edge(e, kind[e], kind[e] & ~t, f'{self.cn(c)} already has its {word} '
+                                           f'({self.en(fixed[0])})')
                             kind[e] &= ~t
                             changed = True
                 elif len(can) == 1:
+                    self.note_edge(can[0], kind[can[0]], t, f'it is the only possible {word} for {self.cn(c)}')
                     kind[can[0]] = t
                     changed = True
 
@@ -273,6 +329,9 @@ class Rater:
             if len(where) == 1:
                 e = where[0]
                 if kind[e] != D or dom[e] != m:
+                    if kind[e] != D:
+                        a, b = self.dominoes[i]
+                        self.note_edge(e, kind[e], D, f'it is the only place the tile [{a}:{b}] can go')
                     kind[e], dom[e] = D, m
                     changed = True
 
@@ -305,11 +364,13 @@ class Rater:
                 for c in can:
                     if cand[c] != m:
                         cand[c] = m
+                        self.note(f'{self.cn(c)} is {d}: {d} appears {need} times and only {need} cells can hold it')
                         changed = True
             elif len(fixed) == need:
                 for c in can:
                     if cand[c] != m:
                         cand[c] &= ~m
+                        self.note(f'{self.cn(c)} cannot be {d}: all {need} of the {d}s are placed')
                         changed = True
         return changed
 
@@ -944,6 +1005,11 @@ class Rater:
         def cell(x, y):
             return self.idx[x, y] if 0 <= x < w and 0 <= y < h else None
 
+        def is_link(c1, c2):
+            if c1 is None or c2 is None:
+                return False
+            return kind[self.edge_of[min(c1, c2), max(c1, c2)]] == L
+
         out = []
         for y in range(h + 1):
             line = ''
@@ -955,18 +1021,118 @@ class Rater:
                 east = edge_style(ne, se)
                 line += junction(west, east, north, south)
                 if x < w:
-                    line += ('━', '─', ' ')[(HEAVY, LIGHT, NONE).index(east)] * cw
+                    seg = ('━', '─', ' ')[(HEAVY, LIGHT, NONE).index(east)] * cw
+                    if is_link(ne, se):
+                        seg = seg[:cw // 2] + '+' + seg[cw // 2 + 1:]
+                    line += seg
             out.append(line)
             if y < h:
                 line = ''
                 for x in range(w + 1):
                     s = edge_style(cell(x - 1, y), cell(x, y))
-                    line += ('┃', '│', ' ')[(HEAVY, LIGHT, NONE).index(s)]
+                    line += '+' if is_link(cell(x - 1, y), cell(x, y)) else ('┃', '│', ' ')[(HEAVY, LIGHT, NONE).index(s)]
                     if x < w:
                         c = cand[self.idx[x, y]]
                         line += ''.join(str(d) if (c >> d) & 1 else ' ' for d in range(cw))
                 out.append(line)
         return '\n'.join(out)
+
+    def parse_board(self, text):
+        """Read a board in the shared format (candidates by column; ' ' = same tile, '+' = link,
+        heavy line = wall, light line = undecided) into a state."""
+        lines = [l.rstrip('\n') for l in text.splitlines() if any(ch in l for ch in '┃┏┗┠┣')]
+        indent = min(len(l) - len(l.lstrip()) for l in lines)
+        lines = [l[indent:] for l in lines]
+        body = [l for l in lines if l[0] not in '┏┗']   # rows and dividers alternate
+        rows, seps = body[0::2], body[1::2]
+        cw = self.n + 1
+        width = 1 + self.w * (cw + 1)
+        rows = [r.ljust(width) for r in rows]
+        seps = [r.ljust(width) for r in seps]
+        assert len(rows) == self.h and len(seps) == self.h - 1, 'board does not match puzzle size'
+        cand = []
+        for y in range(self.h):
+            for x in range(self.w):
+                seg = rows[y][1 + x * (cw + 1): 1 + x * (cw + 1) + cw]
+                m = 0
+                for ch in seg:
+                    if ch.isdigit():
+                        m |= 1 << int(ch)
+                cand.append(m)
+        kind = [D | L | N] * len(self.edges)
+
+        def mark(chars):
+            if '+' in chars:
+                return L
+            if chars.strip() == '':
+                return D
+            if any(ch in '━┃' for ch in chars):
+                return L | N
+            return D | L | N
+        for y in range(self.h):
+            for x in range(self.w - 1):
+                kind[self.edge_of[self.idx[x, y], self.idx[x + 1, y]]] = mark(rows[y][(x + 1) * (cw + 1)])
+        for y in range(self.h - 1):
+            for x in range(self.w):
+                seg = seps[y][1 + x * (cw + 1): 1 + x * (cw + 1) + cw]
+                kind[self.edge_of[self.idx[x, y], self.idx[x, y + 1]]] = mark(seg)
+        # keep the clues
+        for c, m0 in enumerate(self.start[0]):
+            if single(m0) and m0 != (1 << cw) - 1:
+                cand[c] &= m0
+        return (cand, kind, list(self.start[2]))
+
+    def check_against(self, st, values, partner):
+        """Marks on a board that contradict the solution."""
+        cand, kind, _ = st
+        errs = []
+        for c in range(len(self.cells)):
+            if not (cand[c] >> values[c]) & 1:
+                errs.append(f'{self.cn(c)} has had {values[c]} ruled out, but it can be {values[c]}')
+        for e, (u, v) in enumerate(self.edges):
+            t = D if partner[u] == v else L if values[u] == values[v] else N
+            if not kind[e] & t:
+                name = {D: 'a tile', L: 'a link', N: 'a plain wall'}[t]
+                errs.append(f'{self.en(e)} is marked as excluding {name}, but it can be {name}')
+        return errs
+
+    def hint(self, st, max_notes=6):
+        """The next gentlest step from this state: (tier name, [reasons])."""
+        st = self.copy(st)
+        steps = [('basics', lambda t: self.tier1(t, full=False)), ('counting', lambda t: self.tier1(t, full=True)),
+                 ('snake rules', self.tier2), ('digit shapes', self.digit_rule)]
+        try:
+            walls = []
+            self.bg = []
+            for name, f in steps:
+                for _ in range(50):
+                    self.notes = []
+                    if not f(st):
+                        break
+                    real = [n for n in self.notes if ' is a wall:' not in n]
+                    walls += [n for n in self.notes if ' is a wall:' in n]
+                    if real:
+                        import re
+                        shown, out = set(), []
+                        for n in real[:max_notes]:
+                            # explain with the background and wall steps that touch the same cells, earliest first
+                            cells = set(re.findall(r'\(\d+,\d+\)', n))
+                            for b in self.bg + walls:
+                                if b not in shown and cells & set(re.findall(r'\(\d+,\d+\)', b.split(':')[0])):
+                                    out.append('  because ' + b)
+                                    shown.add(b)
+                            out.append(n)
+                        hidden = len([w for w in walls if w not in shown])
+                        self.last_hint_state = st
+                        return name, out + ([f'(also {hidden} other obvious wall(s) filled in)'] if hidden else [])
+            tr = self.trace(st)
+            if tr:
+                return f'trace (depth {tr[1]})', [f'{tr[0]}: assuming it leads to a contradiction']
+            return 'stuck', []
+        except Contradiction:
+            return 'contradiction', ['these marks break a rule somewhere'] + (self.notes or [])[:max_notes]
+        finally:
+            self.notes = self.bg = None
 
     def rate(self, time_limit=None):
         """Solve step by step, always using the gentlest tier that makes progress.
@@ -1059,9 +1225,13 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('puzzles', nargs='+')
     ap.add_argument('-v', '--verbose', action='store_true', help='show tier 2-4 steps')
+    ap.add_argument('--hint', metavar='BOARD', help='board file (shared format) to check and suggest a next move for; '
+                                                     'give exactly one puzzle')
     ap.add_argument('--time-limit', type=float, default=60, help='give up (unsolved) after this many seconds')
     ap.add_argument('--board', action='store_true', help='show the board where tiers 1-2 stall (before any guess)')
     args = ap.parse_args(argv)
+    if args.hint:
+        return hint_main(args.puzzles[0], args.hint)
     for path in args.puzzles:
         with open(path, encoding='utf-8') as f:
             r = Rater(parse_puzzle(f.read()))
@@ -1078,6 +1248,37 @@ def main(argv=None):
                 print(r.board(st))
             except Contradiction:
                 print('    (contradiction in tiers 1-2)')
+    return 0
+
+
+def hint_main(puzzle_path, board_path):
+    from brane import Brane
+    with open(puzzle_path, encoding='utf-8') as f:
+        clues = parse_puzzle(f.read())
+    r = Rater(clues)
+    with open(board_path, encoding='utf-8') as f:
+        st = r.parse_board(f.read())
+    found, complete = Brane(clues).solve(max_layouts=2, verbose=False)
+    if complete and len(found) == 1:
+        values, pairs = found[0]
+        partner = {}
+        for u, v in pairs:
+            partner[u], partner[v] = v, u
+        errs = r.check_against(st, values, partner)
+        if errs:
+            print('Check these marks:')
+            for e in errs:
+                print('  -', e)
+            return 1
+        print('All marks are consistent with the solution.')
+    r.last_hint_state = None
+    tier, notes = r.hint(st)
+    print(f'Next ({tier}):')
+    for n in notes:
+        print(('    ' if n.startswith('  because') else '  - ') + n.strip())
+    if r.last_hint_state is not None:
+        print('\nBoard after this step:')
+        print(r.board(r.last_hint_state))
     return 0
 
 
