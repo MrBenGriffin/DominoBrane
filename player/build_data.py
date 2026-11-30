@@ -73,6 +73,28 @@ def main():
         f.write(new)
     print(f'embedded {len(data)} puzzles into {os.path.relpath(PAGE, ROOT)}')
 
+    # The puzzle bank (daily puzzle and field): puzzles/bank/bank-<size>.jsonl -> bank.json beside the page
+    bank = {}
+    for size in (4, 6):
+        src = os.path.join(ROOT, 'puzzles', 'bank', f'bank-{size}.jsonl')
+        if not os.path.exists(src):
+            continue
+        recs = []
+        with open(src, encoding='utf-8') as f:
+            for line in f:
+                r = json.loads(line)
+                if 'sol' in r and r['level'] <= 6:      # solvable without guessing
+                    recs.append({'seed': r['seed'], 'level': r['level'], 'rounds': r['rounds'],
+                                 'clues': r['clues'], 'sol': r['sol'], 'tiles': r['tiles']})
+        recs.sort(key=lambda r: (r['level'], r['rounds'], r['seed']))
+        bank[str(size)] = recs
+    blob = json.dumps(bank, separators=(',', ':'))
+    for target in (os.path.join(HERE, 'bank.json'), os.path.join(ROOT, 'docs', 'bank.json')):
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with open(target, 'w', encoding='utf-8') as f:
+            f.write(blob)
+    print('bank:', ', '.join(f'{k}-set {len(v)}' for k, v in bank.items()) or 'empty')
+
     # Standalone copy for GitHub Pages (docs/index.html): the artifact page relies on its host for
     # the document skeleton, so wrap it here.
     site = os.path.join(ROOT, 'docs', 'index.html')

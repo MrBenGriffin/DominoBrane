@@ -26,7 +26,9 @@ reason it, from corner rules up to worked what-ifs; **Check** compares your
 marks with the solution.
 
 The site starts with four small 2-set tutorials, then a ladder of 4-set puzzles
-from gentle to hard, then the original 6-set puzzle.
+from gentle to hard, then the original 6-set puzzle. A daily 4-set and 6-set puzzle rises in
+difficulty from Monday to Sunday, and the field offers several hundred more,
+by star rating.
 
 ## Tools
 
@@ -39,6 +41,8 @@ Python 3 with [OR-Tools](https://developers.google.com/optimization)
 | `generate.py --size 4 [--target L] [--max-rounds R] [--symmetry mirror]` | Makes a random puzzle; `--target` caps the difficulty level, `--max-rounds` the solve length. |
 | `rate.py PUZZLE…` | Rates puzzles by the hardest kind of reasoning they need: basics, counting, snake rules, digit shapes, tracing depth 1–3, guessing. |
 | `rate.py PUZZLE --hint BOARD` | Checks a board in progress and explains the next step. |
+| `make_bank.py --size 4 --count 300` | Builds the rated puzzle bank (`puzzles/bank/`) behind the daily puzzle and the field. |
+| `count_layouts.py 4` | Counts every valid layout exactly, with symmetry classes and the grid's Hamiltonian cycles. |
 | `player/build_data.py` | Embeds the puzzles in the browser page (`player/` and `docs/`). |
 
 Puzzle files use box-drawn grids; see `puzzles/`. Each folder's

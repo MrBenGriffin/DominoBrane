@@ -56,6 +56,11 @@ h1 { font-family: var(--display); font-weight: 800; font-size: 2rem; letter-spac
   border-radius: 8px; padding: 5px 10px; cursor: pointer; min-width: 40px; }
 .chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 700; }
 .chip.done::after { content: " ✓"; color: var(--ok); }
+.chip .stars { color: var(--hint); letter-spacing: -0.05em; margin-left: 4px; }
+.field { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.field select { font-family: var(--mono); font-size: 0.85rem; border: 1.5px solid var(--grid); background: var(--panel); color: var(--ink);
+  border-radius: 8px; padding: 5px 8px; }
+.field .count { font-family: var(--mono); font-size: 0.8rem; color: var(--muted); }
 main { display: grid; grid-template-columns: minmax(0, 1fr) 310px; gap: 22px; align-items: stretch; }
 aside { display: flex; flex-direction: column; gap: 14px; min-height: 0; }
 .hint-box { flex: 1 1 auto; min-height: 160px; overflow-y: auto; overscroll-behavior: contain; }
@@ -649,7 +654,7 @@ let P, G, E, cand, kind, given, undoStack, selected = null, pen = false, pending
 function store(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {} }
 function recall(key) { try { return JSON.parse(localStorage.getItem(key)); } catch (e) { return null; } }
 
-function load(id) {
+function load(id, remember = true) {
   P = PUZZLES.find(p => p.id === id) || PUZZLES[0];
   G = geometry(P); E = makeEngine(G);
   const full = (1 << (P.n + 1)) - 1;
@@ -666,7 +671,7 @@ function load(id) {
   const saved = recall('db:' + P.id);
   if (saved && saved.cand && saved.cand.length === cand.length && saved.kind.length === kind.length) { cand = saved.cand; kind = saved.kind; }
   undoStack = []; selected = null; pendingHint = null; highlight = null; checkErrors = null;
-  store('db:last', P.id);
+  if (remember) store('db:last', P.id);
   renderPicker(); renderKeys(); renderAll();
   setHintOut('Stuck? <b>Hint</b> explains the next step the way a person would reason it.');
   document.getElementById('apply').disabled = true;
@@ -836,12 +841,13 @@ function renderStatus() {
   if (solved()) { s.className = 'status ok'; s.textContent = 'Solved. Every tile is placed and the chain closes. Well done!';
     store('db:done:' + P.id, true); renderPicker(); return; }
   if (probs.text.length) { s.className = 'status warn'; s.textContent = probs.text.slice(0, 3).join(' · '); return; }
-  s.className = 'status'; s.textContent = `${P.group} ${P.name}: ${P.w}×${P.h}, ${G.dominoes.length} tiles, 0 to ${P.n}.`;
+  s.className = 'status'; s.textContent = `${P.bank ? P.name : P.group + ' ' + P.name}: ${P.w}×${P.h}, ${G.dominoes.length} tiles, 0 to ${P.n}.`;
 }
 
 function renderPicker() {
   const nav = document.getElementById('picker'); nav.innerHTML = '';
-  const groups = [...new Set(PUZZLES.map(p => p.group))];
+  renderBankPicker(nav);
+  const groups = [...new Set(PUZZLES.filter(p => !p.bank).map(p => p.group))];
   for (const g of groups) {
     const box = document.createElement('div'); box.className = 'group';
     box.innerHTML = `<div class="group-label">${g}</div>`;
@@ -853,6 +859,76 @@ function renderPicker() {
     }
     box.appendChild(chips); nav.appendChild(box);
   }
+}
+
+// ---------- the bank: daily puzzles and the field ----------
+let BANK = null;
+const EPOCH = Date.UTC(2026, 11, 1);           // day 0 of the daily sequence (a Tuesday)
+const STARS = k => '★'.repeat(k);
+const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+function bands(size) {
+  const list = (BANK && BANK[size]) || []; const out = [];
+  for (let k = 0; k < 7; k++) out.push(list.slice(Math.floor(k * list.length / 7), Math.floor((k + 1) * list.length / 7)));
+  return out;
+}
+function bankPuzzle(size, rec, name) {
+  const id = `bank-${size}-${rec.seed}`;
+  let p = PUZZLES.find(q => q.id === id);
+  if (!p) { p = { id, bank: true, group: 'Bank', name, n: size, w: size + 1, h: size + 2, clues: rec.clues, sol: rec.sol, tiles: rec.tiles, edges: [] }; PUZZLES.push(p); }
+  else p.name = name;
+  return p;
+}
+function today() {
+  const now = new Date(); const day = Math.floor((Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) - EPOCH) / 864e5);
+  return { day, weekday: (now.getDay() + 6) % 7, label: now.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }) };
+}
+function dailyPuzzle(size) {
+  const t = today(); const band = bands(size)[t.weekday];
+  if (!band.length) return null;
+  const week = Math.floor(t.day / 7); const rec = band[((week % band.length) + band.length) % band.length];
+  return bankPuzzle(size, rec, `${t.label} · ${size}-set`);
+}
+let fieldSize = 4, fieldBand = 2, fieldPos = 0;
+function fieldPuzzle() {
+  const band = bands(fieldSize)[fieldBand]; if (!band.length) return null;
+  fieldPos = ((fieldPos % band.length) + band.length) % band.length;
+  return bankPuzzle(fieldSize, band[fieldPos], `${fieldSize}-set ${STARS(fieldBand + 1)} no. ${fieldPos + 1}`);
+}
+
+function renderBankPicker(nav) {
+  if (!BANK) return;
+  const t = today();
+  const daily = document.createElement('div'); daily.className = 'group';
+  daily.innerHTML = `<div class="group-label">Daily · ${DAYS[t.weekday]} <span class="stars">${STARS(t.weekday + 1)}</span></div>`;
+  const chips = document.createElement('div'); chips.className = 'chips';
+  for (const size of [4, 6]) {
+    const p = dailyPuzzle(size); if (!p) continue;
+    const b = document.createElement('button'); b.className = 'chip' + (recall('db:done:' + p.id) ? ' done' : '');
+    b.textContent = `Today's ${size}`; b.setAttribute('aria-pressed', P && P.id === p.id ? 'true' : 'false');
+    b.title = `${p.name}: ${DAYS[t.weekday]}'s difficulty, ${t.weekday + 1} of 7 stars`;
+    b.addEventListener('click', () => load(p.id)); chips.appendChild(b);
+  }
+  daily.appendChild(chips); nav.appendChild(daily);
+
+  const field = document.createElement('div'); field.className = 'group';
+  field.innerHTML = '<div class="group-label">Field</div>';
+  const row = document.createElement('div'); row.className = 'field';
+  const sizeSel = document.createElement('select'); sizeSel.id = 'field-size'; sizeSel.setAttribute('aria-label', 'Set size');
+  for (const size of [4, 6]) if (BANK[size] && BANK[size].length) sizeSel.add(new Option(`${size}-set`, size, false, size === fieldSize));
+  const bandSel = document.createElement('select'); bandSel.id = 'field-band'; bandSel.setAttribute('aria-label', 'Difficulty');
+  for (let k = 0; k < 7; k++) bandSel.add(new Option(STARS(k + 1), k, false, k === fieldBand));
+  const count = document.createElement('span'); count.className = 'count';
+  const update = () => { const band = bands(fieldSize)[fieldBand]; count.textContent = band.length ? `${band.length} puzzles` : 'none yet'; };
+  const go = () => { const p = fieldPuzzle(); if (p) load(p.id); };
+  sizeSel.addEventListener('change', () => { fieldSize = +sizeSel.value; fieldPos = 0; update(); go(); });
+  bandSel.addEventListener('change', () => { fieldBand = +bandSel.value; fieldPos = 0; update(); go(); });
+  const next = document.createElement('button'); next.className = 'chip'; next.textContent = 'Next';
+  next.addEventListener('click', () => { fieldPos++; go(); });
+  const rnd = document.createElement('button'); rnd.className = 'chip'; rnd.textContent = 'Random';
+  rnd.addEventListener('click', () => { const band = bands(fieldSize)[fieldBand]; fieldPos = Math.floor(Math.random() * band.length); go(); });
+  row.append(sizeSel, bandSel, next, rnd, count); update();
+  field.appendChild(row); nav.appendChild(field);
 }
 
 function renderKeys() {
@@ -1005,9 +1081,19 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => rend
 new MutationObserver(() => renderAll()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 
 renderLegend();
+fetch('bank.json').then(r => r.ok ? r.json() : null).then(b => {
+  if (!b) return; BANK = b;
+  const last = recall('db:last');
+  if (last && last.startsWith('bank-')) {        // re-create a remembered bank puzzle
+    const [, size, seed] = last.split('-'); const rec = (BANK[size] || []).find(x => String(x.seed) === seed);
+    if (rec) { const p = dailyPuzzle(+size); if (!(p && p.id === last)) bankPuzzle(+size, rec, `${size}-set puzzle`); load(last); return; }
+  }
+  renderPicker();
+}).catch(() => {});
 { const howto = document.getElementById('howto'); howto.open = !recall('db:seen-howto');
   howto.addEventListener('toggle', () => store('db:seen-howto', true)); store('db:seen-howto', true); }
-load(recall('db:last') || (PUZZLES[0] && PUZZLES[0].id));
+{ const last = recall('db:last'); const known = last && PUZZLES.some(p => p.id === last);
+  load(known ? last : PUZZLES[0].id, !last || known); }
 </script>
 
 </body>

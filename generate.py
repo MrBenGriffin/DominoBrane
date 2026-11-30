@@ -101,6 +101,10 @@ def reduce_clues(b: Brane, layout, rng, symmetry, workers, verbose, target=None,
     clues = set(range(len(b.cells)))
     if not is_unique(b, values, clues, workers, rng.randrange(1 << 30))[0]:
         return None  # the numbers alone admit another tiling: no clue set can make this unique
+    if target is not None or max_rounds is not None:
+        lv, rounds = rated(b, values, clues, rate_limit)
+        if (target is not None and lv > target) or (max_rounds is not None and rounds > max_rounds):
+            return None  # too hard even with every number given
     groups = groups_for(b, symmetry)
     rng.shuffle(groups)
     for g in groups:
@@ -132,6 +136,33 @@ def render_clues(b: Brane, values, clues) -> str:
     return '\n'.join([top] + [r + '\n' + mid for r in rows[:-1]] + [rows[-1], bot])
 
 
+def make_puzzle(size, seed, symmetry='none', workers=8, target=None, rate_limit=10, max_rounds=None, verbose=False):
+    """Generate one verified-unique puzzle. Returns a dict with the Brane, layout, clue set and rating."""
+    rng = random.Random(seed)
+    w, h = size + 1, size + 2
+    t0 = time.time()
+    for attempt in range(50):
+        b = Brane([[None] * w for _ in range(h)])
+        layout = random_layout(b, rng, workers)
+        t1 = time.time()
+        clues = reduce_clues(b, layout, rng, symmetry, workers, verbose, target, rate_limit, max_rounds)
+        if clues is not None:
+            break
+        if verbose:
+            print(f"  layout {attempt + 1} cannot work (ambiguous, or too hard even with every number given); "
+                  f"trying another", file=sys.stderr)
+    else:
+        raise RuntimeError("no suitable layout found")
+    t2 = time.time()
+    values = layout[0]
+    hard = [[values[b.idx[x, y]] if b.idx[x, y] in clues else None for x in range(w)] for y in range(h)]
+    found, complete = Brane(hard).solve(max_layouts=2, workers=workers, verbose=False)
+    assert complete and len(found) == 1, "verification failed"
+    lv, rounds = rated(b, values, clues, 60)
+    return {'b': b, 'layout': layout, 'clues': clues, 'level': lv, 'rounds': rounds, 'seed': seed,
+            'grid': hard, 'times': (t1 - t0, t2 - t1)}
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--size', type=int, default=6, help='double-n set (default 6)')
@@ -151,31 +182,10 @@ def main(argv=None):
     args = ap.parse_args(argv)
 
     seed = args.seed if args.seed is not None else random.randrange(1 << 30)
-    rng = random.Random(seed)
-    n = args.size
-    w, h = n + 1, n + 2
-    t0 = time.time()
-
-    for attempt in range(50):
-        b = Brane([[None] * w for _ in range(h)])
-        layout = random_layout(b, rng, args.workers)
-        t1 = time.time()
-        clues = reduce_clues(b, layout, rng, args.symmetry, args.workers, args.verbose, args.target, args.rate_limit,
-                             args.max_rounds)
-        if clues is not None:
-            break
-        print(f"  layout {attempt + 1} is ambiguous even with every number given; trying another", file=sys.stderr)
-    else:
-        raise RuntimeError("no unambiguous layout found")
-    t2 = time.time()
-
-    # independent verification with a fresh model and hard clues
-    values = layout[0]
-    hard = [[values[b.idx[x, y]] if b.idx[x, y] in clues else None for x in range(w)] for y in range(h)]
-    found, complete = Brane(hard).solve(max_layouts=2, workers=args.workers, verbose=False)
-    assert complete and len(found) == 1, "verification failed"
-
-    lv = rated_level(b, values, clues, 60)
+    p = make_puzzle(args.size, seed, args.symmetry, args.workers, args.target, args.rate_limit, args.max_rounds,
+                    args.verbose)
+    b, layout, clues, lv = p['b'], p['layout'], p['clues'], p['level']
+    n, values = args.size, layout[0]
     title = args.title or f"{n}-DominoBrane (seed {seed}, {args.symmetry}, {len(clues)} clues, level {lv}: {rate.LEVELS[lv]})"
     text = f"{title}\n\n{b.draw(*layout)}\n\n{render_clues(b, values, clues)}\n"
     if args.out:
@@ -183,8 +193,8 @@ def main(argv=None):
             f.write(text)
     else:
         print(text)
-    print(f"seed {seed}: layout {t1 - t0:.2f}s, reduction {t2 - t1:.2f}s, "
-          f"{len(clues)}/{w * h} clues, verified unique, level {lv}: {rate.LEVELS[lv]}", file=sys.stderr)
+    print(f"seed {seed}: layout {p['times'][0]:.2f}s, reduction {p['times'][1]:.2f}s, "
+          f"{len(clues)}/{len(b.cells)} clues, verified unique, level {lv}: {rate.LEVELS[lv]}", file=sys.stderr)
     return 0
 
 
