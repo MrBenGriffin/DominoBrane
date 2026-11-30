@@ -35,6 +35,7 @@ Tiers (a puzzle's grade is the highest tier it needs, and how often):
 """
 import argparse
 import sys
+import time
 
 from brane import parse_puzzle
 
@@ -43,6 +44,10 @@ KIND = {D: 'domino', L: 'link', N: 'unused'}
 
 
 class Contradiction(Exception):
+    pass
+
+
+class OutOfTime(Exception):
     pass
 
 
@@ -126,7 +131,11 @@ class Rater:
         a, b = self.dominoes[i]
         return ((cu >> a) & 1 and (cv >> b) & 1) or ((cu >> b) & 1 and (cv >> a) & 1)
 
+    deadline = None
+
     def tier1(self, st):
+        if self.deadline and time.time() > self.deadline:
+            raise OutOfTime
         cand, kind, dom = st
         changed = False
         nd = len(self.dominoes)
@@ -341,6 +350,40 @@ class Rater:
             F = {c for c in C if cand[c] == m}
             budget = [20000]
 
+            def partners_ok(group, doubles):
+                """Every non-double d-cell needs a domino partner showing a different number,
+                and together they must make all of [d:x], x != d, once each (a matching)."""
+                others = [c for c in group if c not in doubles]
+                opts = {}
+                for c in others:
+                    vals = set()
+                    for e in self.inc[c]:
+                        if not kind[e] & D:
+                            continue
+                        u, v = self.edges[e]
+                        o = v if u == c else u
+                        if o in group:
+                            continue
+                        for x in bits(cand[o]):
+                            if x != d and (dom[e] >> self.dominoes.index(tuple(sorted((d, x))))) & 1:
+                                vals.add(x)
+                    if not vals:
+                        return False
+                    opts[c] = vals
+                match = {}
+
+                def augment(c, seen):
+                    for x in opts[c]:
+                        if x in seen:
+                            continue
+                        seen.add(x)
+                        if x not in match or augment(match[x], seen):
+                            match[x] = c
+                            return True
+                    return False
+
+                return all(augment(c, set()) for c in others)
+
             def find(required, avoid=frozenset(), run_pool=runs, pair_pool=pairs):
                 """One selection (run + pairs) covering `required`, avoiding `avoid`, or None."""
                 if any(c in avoid for c in required):
@@ -358,13 +401,13 @@ class Rater:
                         return False
                     return not any(c in blocked for c in x[1][0])
 
-                def search(used, blocked, run_left, pairs_left):
+                def search(used, blocked, run_left, pairs_left, doubles=frozenset()):
                     budget[0] -= 1
                     if budget[0] < 0:
                         raise TimeoutError
                     todo = [c for c in req if c not in used]
                     if not todo and not run_left and not pairs_left:
-                        return []
+                        return [] if partners_ok(used, doubles) else None
                     if todo:
                         opts = None
                         for c in todo:
@@ -379,12 +422,151 @@ class Rater:
                         cells = x[1][0]
                         r = search(used | set(cells),
                                    blocked | set(cells) | set().union(*(adj[c] for c in cells)),
-                                   run_left - (x[0] == 'run'), pairs_left - (x[0] == 'pair'))
+                                   run_left - (x[0] == 'run'), pairs_left - (x[0] == 'pair'),
+                                   doubles | (frozenset(cells[1:3]) if x[0] == 'run' else frozenset()))
                         if r is not None:
                             return [x] + r
                     return None
 
                 return search(set(), set(), 1, npairs)
+
+            def partner_options(group, doubles):
+                """(edge, x) pairs usable in some complete partner matching, or None if none exists."""
+                others = [c for c in group if c not in doubles]
+                opts = {}
+                for c in others:
+                    o_list = []
+                    for e in self.inc[c]:
+                        if not kind[e] & D:
+                            continue
+                        u, v = self.edges[e]
+                        o = v if u == c else u
+                        if o in group:
+                            continue
+                        for x in bits(cand[o]):
+                            if x != d and (dom[e] >> self.dominoes.index(tuple(sorted((d, x))))) & 1:
+                                o_list.append((e, x))
+                    if not o_list:
+                        return None
+                    opts[c] = o_list
+
+                def perfect(cells, banned_vals):
+                    match = {}
+
+                    def augment(c, seen):
+                        for _, x in opts[c]:
+                            if x in seen or x in banned_vals:
+                                continue
+                            seen.add(x)
+                            if x not in match or augment(match[x], seen):
+                                match[x] = c
+                                return True
+                        return False
+                    return all(augment(c, set()) for c in cells)
+
+                usable = set()
+                for c in others:
+                    rest = [o for o in others if o != c]
+                    for (e, x) in opts[c]:
+                        if (e, x) not in usable and perfect(rest, {x}):
+                            usable.add((e, x))
+                return usable if usable else (set() if not others else None)
+
+            def enumerate_all(cap=3000):
+                """Every selection (with its usable partner tiles), or None if too many."""
+                shapes = [('run', r) for r in runs] + [('pair', q) for q in pairs]
+                order = {id(x): i for i, x in enumerate(shapes)}
+                by_cell = {}
+                for x in shapes:
+                    for c in x[1][0]:
+                        by_cell.setdefault(c, []).append(x)
+                found = []
+                nodes = [0]
+
+                def ok(x, blocked, run_left, pairs_left):
+                    if (x[0] == 'run' and not run_left) or (x[0] == 'pair' and not pairs_left):
+                        return False
+                    return not any(c in blocked for c in x[1][0])
+
+                def walk(chosen, used, blocked, run_left, pairs_left, last_free):
+                    nodes[0] += 1
+                    if nodes[0] > 50 * cap or len(found) > cap:
+                        raise TimeoutError
+                    todo = [c for c in F if c not in used]
+                    if not todo and not run_left and not pairs_left:
+                        doubles = set()
+                        for x in chosen:
+                            if x[0] == 'run':
+                                doubles.update(x[1][0][1:3])
+                        usable = partner_options(used, doubles)
+                        if usable is not None:
+                            found.append((chosen, used, usable))
+                        return
+                    if todo:
+                        best = None
+                        for c in todo:
+                            o = [x for x in by_cell.get(c, ()) if ok(x, blocked, run_left, pairs_left)]
+                            if best is None or len(o) < len(best):
+                                best = o
+                        opts, free = best, False
+                    else:
+                        opts = [x for x in shapes if order[id(x)] > last_free and ok(x, blocked, run_left, pairs_left)]
+                        free = True
+                    for x in opts:
+                        cells = x[1][0]
+                        walk(chosen + [x], used | set(cells),
+                             blocked | set(cells) | set().union(*(adj[c] for c in cells)),
+                             run_left - (x[0] == 'run'), pairs_left - (x[0] == 'pair'),
+                             order[id(x)] if free else last_free)
+
+                walk([], set(), set(), 1, npairs, -1)
+                return found
+
+            try:
+                sels = enumerate_all()
+            except TimeoutError:
+                sels = None
+            if sels is not None:
+                if not sels:
+                    raise Contradiction
+                possible = set().union(*(s[1] for s in sels))
+                forced = set.intersection(*(set(s[1]) for s in sels)) - F
+                dbl_edges = {x[1][1][1][0] for s in sels for x in s[0] if x[0] == 'run'}
+                link_always = None
+                usable = set().union(*(s[2] for s in sels))
+                for s in sels:
+                    links = {e for x in s[0] for (e, t) in x[1][1] if t == L}
+                    link_always = links if link_always is None else link_always & links
+                for c in C - possible:
+                    cand[c] &= ~m
+                    if not cand[c]:
+                        raise Contradiction
+                    changed = True
+                for c in forced:
+                    if cand[c] != m:
+                        cand[c] = m
+                        changed = True
+                for e in range(len(self.edges)):
+                    if dom[e] & dbl and e not in dbl_edges:
+                        dom[e] &= ~dbl
+                        changed = True
+                    for x in range(self.n + 1):
+                        if x == d:
+                            continue
+                        bit = 1 << self.dominoes.index(tuple(sorted((d, x))))
+                        if dom[e] & bit and (e, x) not in usable:
+                            dom[e] &= ~bit
+                            changed = True
+                for e in link_always or ():
+                    if kind[e] != L:
+                        kind[e] = L
+                        changed = True
+                if len(dbl_edges) == 1:
+                    e = next(iter(dbl_edges))
+                    if kind[e] != D or dom[e] != dbl:
+                        kind[e], dom[e] = D, dbl
+                        changed = True
+                continue
 
             try:
                 first = find(F)
@@ -537,6 +719,58 @@ class Rater:
             return True
         return False
 
+    # ---------- snake tracing ----------
+
+    def frontier(self, st, limit=3):
+        """Chain ends: cells still missing their domino or link edge that are corners or already
+        joined to a fixed piece of chain. Returns [(cell, kind_needed, [edges])], fewest options first."""
+        kind = st[1]
+        out = []
+        for c in range(len(self.cells)):
+            fixed = [e for e in self.inc[c] if kind[e] in (D, L)]
+            if len(fixed) == 2:
+                continue
+            corner = len(self.inc[c]) == 2
+            if not fixed and not corner:
+                continue
+            need = L if any(kind[e] == D for e in fixed) else D
+            opts = [e for e in self.inc[c] if kind[e] & need and kind[e] != need]
+            if 2 <= len(opts) <= limit:
+                out.append((c, need, opts))
+        out.sort(key=lambda f: len(f[2]))
+        return out
+
+    def trace_refutes(self, t, depth):
+        try:
+            self.fix(t, 2)
+        except Contradiction:
+            return True
+        if depth == 0 or self.solved(t):
+            return False
+        fr = self.frontier(t)
+        if not fr:
+            return False
+        c, need, opts = fr[0]
+        for e in opts:
+            b = self.copy(t)
+            b[1][e] = need
+            if not self.trace_refutes(b, depth - 1):
+                return False
+        return True
+
+    def trace(self, st, max_depth=3):
+        """Rule out one way of continuing the chain from a chain end, by following it (splitting
+        only at the traced chain's ends) to contradiction. Returns (description, depth) or None."""
+        for depth in range(1, max_depth + 1):
+            for c, need, opts in self.frontier(st):
+                for e in opts:
+                    t = self.copy(st)
+                    t[1][e] = need
+                    if self.trace_refutes(t, depth - 1):
+                        st[1][e] &= ~need
+                        return self.describe('edge', e, need), depth
+        return None
+
     def trial(self, st, depth):
         for _, what, i, m in self.options(st):
             if self.refutes(st, what, i, m, depth):
@@ -623,9 +857,11 @@ class Rater:
                 out.append(line)
         return '\n'.join(out)
 
-    def rate(self, verbose=False):
+    def rate(self, time_limit=None):
+        """Solve step by step. Returns (final state | 'contradiction' | None if unsolved/timed out, uses, log)."""
+        self.deadline = time.time() + time_limit if time_limit else None
         st = self.copy(self.start)
-        uses = {1: 0, 2: 0, 3: 0, 4: 0}
+        uses = {1: 0, 2: 0, 3: 0, 4: 0, 'trace': 0, 'traces': 0}
         log = []
         try:
             while True:
@@ -637,6 +873,12 @@ class Rater:
                 if self.tier2(st):
                     uses[2] += 1
                     log.append('tier 2: closed-loop elimination')
+                    continue
+                tr = self.trace(st)
+                if tr:
+                    uses['trace'] = max(uses['trace'], tr[1])
+                    uses['traces'] += 1
+                    log.append(f'trace (depth {tr[1]}): {tr[0]}')
                     continue
                 step = self.trial(st, 1)
                 if step:
@@ -651,39 +893,59 @@ class Rater:
                 return None, uses, log  # beyond tier 4
         except Contradiction:
             return 'contradiction', uses, log
+        except OutOfTime:
+            return None, uses, log
+        finally:
+            self.deadline = None
         return st, uses, log
 
 
-GRADES = [(lambda u: u[4] > 0, 'fiendish'),
-          (lambda u: u[3] > 5, 'very hard'),
-          (lambda u: u[3] > 0, 'hard'),
-          (lambda u: u[2] > 0, 'medium'),
-          (lambda u: True, 'easy')]
+LEVELS = ['tier 1 only', 'loop rule', 'trace depth 1', 'trace depth 2', 'trace depth 3',
+          'guess (tier 3)', 'nested guess (tier 4)', 'unsolved']
 
 
-def grade(uses):
-    return next(name for test, name in GRADES if test(uses))
+def level(st, uses) -> int:
+    """Difficulty level, an index into LEVELS (higher = more reasoning needed)."""
+    if st is None or st == 'contradiction':
+        return len(LEVELS) - 1
+    if uses[4]:
+        return 6
+    if uses[3]:
+        return 5
+    if uses['trace']:
+        return 1 + uses['trace']
+    if uses[2]:
+        return 1
+    return 0
+
+
+def summary(st, uses) -> str:
+    lv = level(st, uses)
+    if st == 'contradiction':
+        return 'CONTRADICTION (no solution)'
+    detail = []
+    if uses['traces']:
+        detail.append(f"{uses['traces']} trace(s)")
+    if uses[3]:
+        detail.append(f"{uses[3]} guess(es)")
+    if uses[4]:
+        detail.append(f"{uses[4]} nested guess(es)")
+    return f"level {lv}: {LEVELS[lv]}" + (f" ({', '.join(detail)})" if detail else '')
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('puzzles', nargs='+')
     ap.add_argument('-v', '--verbose', action='store_true', help='show tier 2-4 steps')
+    ap.add_argument('--time-limit', type=float, default=60, help='give up (unsolved) after this many seconds')
     ap.add_argument('--board', action='store_true', help='show the board where tiers 1-2 stall (before any guess)')
     args = ap.parse_args(argv)
     for path in args.puzzles:
         with open(path, encoding='utf-8') as f:
             r = Rater(parse_puzzle(f.read()))
-        st, uses, log = r.rate()
-        if st is None:
-            verdict = 'beyond tier 4'
-        elif st == 'contradiction':
-            verdict = 'CONTRADICTION (no solution)'
-        else:
-            verdict = grade(uses)
+        st, uses, log = r.rate(time_limit=args.time_limit)
         clues = sum(single(c) and c != (1 << (r.n + 1)) - 1 for c in r.start[0])
-        print(f"{path}: {verdict}  [tier2 x{uses[2]}, tier3 x{uses[3]}, tier4 x{uses[4]}]  "
-              f"({r.n}-set, {clues} clues)")
+        print(f"{path}: {summary(st, uses)}  ({r.n}-set, {clues} clues)")
         if args.verbose:
             for line in log:
                 print('   ', line)
