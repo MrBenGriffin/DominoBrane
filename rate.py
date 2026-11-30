@@ -284,6 +284,7 @@ class Rater:
         for c in range(len(self.cells)):
             cc = cand[c]
             keep = 0
+            reasons = {}
             for d in bits(cc):
                 m = 1 << d
                 link_ok = dom_ok = False
@@ -304,11 +305,23 @@ class Rater:
                         fixed_same += 1
                 if link_ok and dom_ok and fixed_same <= 1:
                     keep |= m
-                elif self.notes is not None:
-                    why = ('no neighbour could link to it with the same number' if not link_ok else
-                           'no neighbour could complete an unused tile with it' if not dom_ok else
-                           'it would have two same-number neighbours outside its tile (rule 2)')
-                    self.note(f'{self.cn(c)} cannot be {d}: {why}')
+                else:
+                    reasons[d] = ('link' if not link_ok else 'tile' if not dom_ok else 'rule2')
+            if keep != cc and self.notes is not None:
+                fixed_link = next((e for e in self.inc[c] if kind[e] == L), None)
+                if fixed_link is not None and all(r == 'link' for r in reasons.values()):
+                    u, v = self.edges[fixed_link]
+                    o = v if u == c else u
+                    self.note(f'{self.cn(c)} is {self.ds(keep)} (was {self.ds(cc)}): it is linked to '
+                              f'{self.cn(o)}, which is {self.ds(cand[o])}, and linked cells are equal')
+                else:
+                    text = {'link': 'no neighbour it could link to can be that number',
+                            'tile': 'no neighbour could complete an unused tile with it',
+                            'rule2': 'it would have two same-number neighbours outside its tile (rule 2)'}
+                    for r in ('link', 'tile', 'rule2'):
+                        ds_ = [d for d, rr in reasons.items() if rr == r]
+                        if ds_:
+                            self.note(f'{self.cn(c)} cannot be {"/".join(map(str, ds_))}: {text[r]}')
             if keep != cc:
                 if not keep:
                     raise Contradiction
