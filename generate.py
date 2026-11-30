@@ -31,6 +31,7 @@ import time
 from ortools.sat.python import cp_model
 
 from brane import Brane
+import rate
 
 
 def make_solver(seed, workers, time_limit=None):
@@ -83,15 +84,25 @@ def is_unique(b: Brane, values, clues: set[int], workers: int, seed: int):
     return status == cp_model.INFEASIBLE, s.wall_time
 
 
-def reduce_clues(b: Brane, layout, rng, symmetry, workers, verbose):
+def rated_level(b: Brane, values, clues, time_limit):
+    grid = [[values[b.idx[x, y]] if b.idx[x, y] in clues else None for x in range(b.w)] for y in range(b.h)]
+    st, uses, _ = rate.Rater(grid).rate(time_limit=time_limit)
+    return rate.level(st, uses)
+
+
+def reduce_clues(b: Brane, layout, rng, symmetry, workers, verbose, target=None, rate_limit=10):
     values, pairs = layout
     b.block(values, pairs)  # any solution found from now on is a *different* layout
     clues = set(range(len(b.cells)))
+    if not is_unique(b, values, clues, workers, rng.randrange(1 << 30))[0]:
+        return None  # the numbers alone admit another tiling: no clue set can make this unique
     groups = groups_for(b, symmetry)
     rng.shuffle(groups)
     for g in groups:
         trial = clues - set(g)
         unique, t = is_unique(b, values, trial, workers, rng.randrange(1 << 30))
+        if unique and target is not None:
+            unique = rated_level(b, values, trial, rate_limit) <= target
         if unique:
             clues = trial
         if verbose:
@@ -124,6 +135,10 @@ def main(argv=None):
     ap.add_argument('--workers', type=int, default=8)
     ap.add_argument('--title', default=None, help='title line for the output')
     ap.add_argument('--out', default=None, help='write puzzle file here (default stdout)')
+    ap.add_argument('--target', type=int, default=None,
+                    help='hardest rater level allowed (0 = tier 1 only, 1 = loop rule, 2-4 = trace depth 1-3, '
+                         '5 = guess); default: no limit, just unique')
+    ap.add_argument('--rate-limit', type=float, default=10, help='seconds allowed per rating (default 10)')
     ap.add_argument('-v', '--verbose', action='store_true')
     args = ap.parse_args(argv)
 
@@ -133,10 +148,16 @@ def main(argv=None):
     w, h = n + 1, n + 2
     t0 = time.time()
 
-    b = Brane([[None] * w for _ in range(h)])
-    layout = random_layout(b, rng, args.workers)
-    t1 = time.time()
-    clues = reduce_clues(b, layout, rng, args.symmetry, args.workers, args.verbose)
+    for attempt in range(50):
+        b = Brane([[None] * w for _ in range(h)])
+        layout = random_layout(b, rng, args.workers)
+        t1 = time.time()
+        clues = reduce_clues(b, layout, rng, args.symmetry, args.workers, args.verbose, args.target, args.rate_limit)
+        if clues is not None:
+            break
+        print(f"  layout {attempt + 1} is ambiguous even with every number given; trying another", file=sys.stderr)
+    else:
+        raise RuntimeError("no unambiguous layout found")
     t2 = time.time()
 
     # independent verification with a fresh model and hard clues
@@ -145,7 +166,8 @@ def main(argv=None):
     found, complete = Brane(hard).solve(max_layouts=2, workers=args.workers, verbose=False)
     assert complete and len(found) == 1, "verification failed"
 
-    title = args.title or f"{n}-DominoBrane (seed {seed}, {args.symmetry}, {len(clues)} clues)"
+    lv = rated_level(b, values, clues, 60)
+    title = args.title or f"{n}-DominoBrane (seed {seed}, {args.symmetry}, {len(clues)} clues, level {lv}: {rate.LEVELS[lv]})"
     text = f"{title}\n\n{b.draw(*layout)}\n\n{render_clues(b, values, clues)}\n"
     if args.out:
         with open(args.out, 'w', encoding='utf-8') as f:
@@ -153,7 +175,7 @@ def main(argv=None):
     else:
         print(text)
     print(f"seed {seed}: layout {t1 - t0:.2f}s, reduction {t2 - t1:.2f}s, "
-          f"{len(clues)}/{w * h} clues, verified unique", file=sys.stderr)
+          f"{len(clues)}/{w * h} clues, verified unique, level {lv}: {rate.LEVELS[lv]}", file=sys.stderr)
     return 0
 
 
