@@ -1256,6 +1256,8 @@ class Rater:
                         self.last_hint_state = st
                         out = [f'{i}. {n}' for i, n in enumerate(keep, 1)]
                         return name, out + ([f'(also {hidden} other obvious wall(s) filled in)'] if hidden else [])
+            if self.solved(st):
+                return 'solved', []
             tr = self.trace(st)
             if tr:
                 return f'trace (depth {tr[1]})', [f'{tr[0]}: assuming it leads to a contradiction']
@@ -1404,6 +1406,9 @@ def hint_main(puzzle_path, board_path):
         print('All marks are consistent with the solution.')
     r.last_hint_state = None
     tier, notes = r.hint(st)
+    if tier == 'solved':
+        print('Solved - every number and tile is placed, and the chain is complete. Well done!')
+        return 0
     print(f'Next ({tier}):')
     for n in notes:
         print('  ' + n)
