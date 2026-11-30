@@ -1,0 +1,736 @@
+<title>DominoBrane</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;700&display=swap">
+<style>
+/* Layout: board on the left as the hero, a narrow working panel (pen, tally, hint) on the right; stacks on phones. */
+:root {
+  --bg: #e6eaee;          /* cool card-table grey */
+  --panel: #f3f5f7;
+  --ink: #15191e;
+  --muted: #5a6571;
+  --grid: #b4bcc6;
+  --cell: #f7f8f9;
+  --tile: #fffdf7;        /* domino ivory */
+  --tile-rim: #c7c2b4;
+  --accent: #2443c4;      /* cobalt: links, selection, your marks */
+  --accent-soft: #2443c41f;
+  --hint: #e0a100;
+  --warn: #c2352b;
+  --ok: #24764a;
+  --display: "Bricolage Grotesque", "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  --body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111519; --panel: #181d22; --ink: #e6eaee; --muted: #94a1ae; --grid: #3a444f;
+    --cell: #1c2228; --tile: #2b3138; --tile-rim: #4b535c; --accent: #86a0ff; --accent-soft: #86a0ff26;
+    --hint: #f2bd3c; --warn: #ff6f62; --ok: #63c58f; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #111519; --panel: #181d22; --ink: #e6eaee; --muted: #94a1ae; --grid: #3a444f;
+  --cell: #1c2228; --tile: #2b3138; --tile-rim: #4b535c; --accent: #86a0ff; --accent-soft: #86a0ff26;
+  --hint: #f2bd3c; --warn: #ff6f62; --ok: #63c58f; color-scheme: dark;
+}
+body { background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 15px; }
+.wrap { max-width: 1100px; margin: 0 auto; padding-block: 20px 40px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 18px; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; }
+h1 { font-family: var(--display); font-weight: 800; font-size: 2rem; letter-spacing: -0.02em; margin: 0; }
+.tag { color: var(--muted); font-size: 0.95rem; }
+.picker { display: flex; flex-wrap: wrap; gap: 10px 22px; }
+.group { display: grid; gap: 6px; }
+.group-label { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); font-weight: 600; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { font-family: var(--mono); font-size: 0.85rem; border: 1.5px solid var(--grid); background: var(--panel); color: var(--ink);
+  border-radius: 8px; padding: 5px 10px; cursor: pointer; min-width: 40px; }
+.chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+.chip.done::after { content: " ✓"; color: var(--ok); }
+main { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 22px; align-items: start; }
+@media (max-width: 820px) { main { grid-template-columns: minmax(0, 1fr); } }
+.board-wrap { display: grid; gap: 10px; min-width: 0; }
+svg#board { width: 100%; height: auto; max-height: 78vh; display: block; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.status { min-height: 1.4em; font-size: 0.92rem; color: var(--muted); }
+.status.warn { color: var(--warn); }
+.status.ok { color: var(--ok); font-weight: 600; }
+aside { display: grid; gap: 16px; min-width: 0; }
+.card { background: var(--panel); border: 1px solid var(--grid); border-radius: 12px; padding: 14px; display: grid; gap: 10px; }
+.card h2 { font-family: var(--display); font-size: 1.02rem; font-weight: 700; margin: 0; }
+.row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+button { font-family: var(--body); font-size: 0.9rem; font-weight: 600; border-radius: 8px; border: 1.5px solid var(--grid);
+  background: var(--cell); color: var(--ink); padding: 7px 12px; cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button:focus-visible, .chip:focus-visible { outline: 2.5px solid var(--accent); outline-offset: 2px; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+button[disabled] { opacity: 0.45; cursor: default; }
+.seg { display: inline-flex; border: 1.5px solid var(--grid); border-radius: 9px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; background: transparent; padding: 6px 12px; }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--bg); }
+.keys { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.keys button { font-family: var(--mono); font-size: 1.05rem; padding: 8px 0; }
+.small { font-size: 0.82rem; color: var(--muted); line-height: 1.45; }
+.tally { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: 6px; }
+.dom { display: grid; grid-template-columns: 1fr 1fr; border: 1.5px solid var(--grid); border-radius: 6px; font-family: var(--mono);
+  font-size: 0.9rem; text-align: center; color: var(--muted); background: transparent; }
+.dom span { padding: 3px 0; }
+.dom span + span { border-left: 1.5px solid var(--grid); }
+.dom.used { background: var(--tile); border-color: var(--tile-rim); color: var(--ink); font-weight: 700; }
+.dom.used span + span { border-left-color: var(--tile-rim); }
+.dom.dupe { border-color: var(--warn); color: var(--warn); background: transparent; }
+.hint-list { margin: 0; padding-left: 1.3em; display: grid; gap: 6px; font-size: 0.88rem; line-height: 1.45; }
+.hint-list code, .small code { font-family: var(--mono); font-size: 0.85em; }
+.legend { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; align-items: center; font-size: 0.82rem; color: var(--muted); }
+.legend svg { width: 34px; height: 16px; }
+kbd { font-family: var(--mono); font-size: 0.8em; border: 1px solid var(--grid); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; }
+@media (prefers-reduced-motion: no-preference) { .flash { animation: flash 0.9s ease-out; } }
+@keyframes flash { from { opacity: 0.35; } to { opacity: 1; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>DominoBrane</h1>
+    <span class="tag">Fit every domino into one closed chain. Each cell has exactly one same-number neighbour outside its own tile.</span>
+  </header>
+
+  <nav class="picker" id="picker" aria-label="Puzzles"></nav>
+
+  <main>
+    <section class="board-wrap">
+      <svg id="board" role="application" aria-label="Puzzle board"></svg>
+      <div class="status" id="status" aria-live="polite"></div>
+    </section>
+
+    <aside>
+      <div class="card">
+        <h2>Numbers</h2>
+        <div class="row">
+          <div class="seg" role="group" aria-label="Number mode">
+            <button id="mode-pencil" aria-pressed="true">Pencil</button>
+            <button id="mode-pen" aria-pressed="false">Pen</button>
+          </div>
+          <button id="clear-cell">Reset cell</button>
+        </div>
+        <div class="keys" id="keys"></div>
+        <p class="small" style="margin:0">Pick a cell, then tap a number. <b>Pencil</b> rules a number in or out; <b>Pen</b> sets it. Keys <kbd>0</kbd>–<kbd>6</kbd> and arrows work too (<kbd>Shift</kbd> swaps mode).</p>
+      </div>
+
+      <div class="card">
+        <h2>Edges</h2>
+        <p class="small" style="margin:0">Tap the line between two cells to cycle: undecided → wall → link → tile → chain (tile or link) → undecided. Right-click or <kbd>Shift</kbd>-tap goes back.</p>
+        <div class="legend" id="legend"></div>
+      </div>
+
+      <div class="card">
+        <h2>Tiles</h2>
+        <div class="tally" id="tally"></div>
+        <p class="small" style="margin:0" id="tally-note"></p>
+      </div>
+
+      <div class="card">
+        <h2>Help</h2>
+        <div class="row">
+          <button id="hint" class="primary">Hint</button>
+          <button id="apply" disabled>Apply hint</button>
+          <button id="check">Check</button>
+        </div>
+        <div class="row">
+          <button id="undo">Undo</button>
+          <button id="restart">Restart</button>
+        </div>
+        <div id="hint-out" class="small">Hints follow the same reasoning a person would: corners, links, used tiles.</div>
+      </div>
+    </aside>
+  </main>
+</div>
+
+<script id="puzzles" type="application/json">[{"id":"2-DominoBrane-T1","group":"Tutorial \u00b7 2-set","name":"T1","n":2,"w":3,"h":4,"clues":[[1,2,null],[null,null,null],[null,1,2],[null,null,null]],"sol":[[1,2,2],[1,1,2],[0,1,2],[0,0,0]],"tiles":[[0,0,1,0],[2,0,2,1],[0,1,1,1],[0,2,1,2],[2,2,2,3],[0,3,1,3]],"edges":[]},{"id":"2-DominoBrane-T2","group":"Tutorial \u00b7 2-set","name":"T2","n":2,"w":3,"h":4,"clues":[[null,1,0],[1,null,null],[null,null,null],[null,null,null]],"sol":[[1,1,0],[1,0,0],[1,0,2],[2,2,2]],"tiles":[[0,0,0,1],[1,0,2,0],[1,1,2,1],[0,2,0,3],[1,2,2,2],[1,3,2,3]],"edges":[]},{"id":"2-DominoBrane-T3","group":"Tutorial \u00b7 2-set","name":"T3","n":2,"w":3,"h":4,"clues":[[null,null,1],[null,null,2],[null,null,2],[null,null,null]],"sol":[[1,1,1],[1,0,2],[0,0,2],[0,2,2]],"tiles":[[0,0,1,0],[2,0,2,1],[0,1,1,1],[0,2,1,2],[2,2,2,3],[0,3,1,3]],"edges":[]},{"id":"2-DominoBrane-T4","group":"Tutorial \u00b7 2-set","name":"T4","n":2,"w":3,"h":4,"clues":[[null,null,null],[2,null,null],[0,null,null],[null,0,null]],"sol":[[2,1,1],[2,2,1],[0,2,1],[0,0,0]],"tiles":[[0,0,1,0],[2,0,2,1],[0,1,1,1],[0,2,1,2],[2,2,2,3],[0,3,1,3]],"edges":[]},{"id":"4-DominoBrane-L0","group":"Ladder \u00b7 4-set","name":"L0","n":4,"w":5,"h":6,"clues":[[2,null,null,null,3],[null,null,4,null,null],[null,3,1,null,1],[null,null,4,4,0],[null,null,null,null,null],[null,null,1,null,null]],"sol":[[2,4,4,3,3],[2,3,4,4,1],[3,3,1,1,1],[3,0,4,4,0],[0,0,2,2,0],[0,1,1,2,2]],"tiles":[[0,0,1,0],[2,0,2,1],[3,0,3,1],[4,0,4,1],[0,1,1,1],[0,2,1,2],[2,2,2,3],[3,2,4,2],[0,3,1,3],[3,3,4,3],[0,4,1,4],[2,4,2,5],[3,4,3,5],[4,4,4,5],[0,5,1,5]],"edges":[]},{"id":"4-DominoBrane-L1","group":"Ladder \u00b7 4-set","name":"L1","n":4,"w":5,"h":6,"clues":[[null,3,0,null,null],[4,null,2,null,null],[null,null,null,null,4],[null,null,3,null,null],[1,0,0,null,null],[2,null,null,0,null]],"sol":[[3,3,0,0,4],[4,2,2,2,4],[4,2,3,3,4],[1,3,3,1,4],[1,0,0,1,1],[2,2,0,0,1]],"tiles":[[0,0,0,1],[1,0,2,0],[3,0,4,0],[1,1,2,1],[3,1,3,2],[4,1,4,2],[0,2,1,2],[2,2,2,3],[0,3,1,3],[3,3,4,3],[0,4,0,5],[1,4,1,5],[2,4,2,5],[3,4,4,4],[3,5,4,5]],"edges":[]},{"id":"4-DominoBrane-L2","group":"Ladder \u00b7 4-set","name":"L2","n":4,"w":5,"h":6,"clues":[[null,3,0,null,null],[null,null,2,null,null],[null,null,null,3,4],[null,null,3,null,null],[1,null,0,1,1],[2,null,0,null,null]],"sol":[[3,3,0,0,4],[4,2,2,2,4],[4,2,3,3,4],[1,3,3,1,4],[1,0,0,1,1],[2,2,0,0,1]],"tiles":[[0,0,0,1],[1,0,2,0],[3,0,4,0],[1,1,2,1],[3,1,3,2],[4,1,4,2],[0,2,1,2],[2,2,2,3],[0,3,1,3],[3,3,4,3],[0,4,0,5],[1,4,1,5],[2,4,2,5],[3,4,4,4],[3,5,4,5]],"edges":[]},{"id":"4-DominoBrane-L3","group":"Ladder \u00b7 4-set","name":"L3","n":4,"w":5,"h":6,"clues":[[null,null,null,1,3],[null,null,1,null,null],[2,0,null,null,null],[4,3,null,1,null],[null,null,null,3,null],[null,null,null,null,null]],"sol":[[2,2,1,1,3],[2,1,1,4,3],[2,0,0,4,4],[4,3,1,1,4],[4,3,3,3,2],[0,0,0,0,2]],"tiles":[[0,0,0,1],[1,0,1,1],[2,0,2,1],[3,0,4,0],[3,1,4,1],[0,2,0,3],[1,2,1,3],[2,2,2,3],[3,2,4,2],[3,3,4,3],[0,4,0,5],[1,4,2,4],[3,4,4,4],[1,5,2,5],[3,5,4,5]],"edges":[]},{"id":"4-DominoBrane-L4","group":"Ladder \u00b7 4-set","name":"L4","n":4,"w":5,"h":6,"clues":[[null,null,4,3,null],[null,null,null,null,null],[null,4,null,null,3],[1,2,4,null,0],[null,null,null,null,null],[0,null,3,null,null]],"sol":[[1,4,4,3,3],[1,2,2,2,3],[1,4,4,2,3],[1,2,4,4,0],[0,2,1,1,0],[0,3,3,0,0]],"tiles":[[0,0,1,0],[2,0,3,0],[4,0,4,1],[0,1,0,2],[1,1,1,2],[2,1,3,1],[2,2,2,3],[3,2,4,2],[0,3,1,3],[3,3,4,3],[0,4,1,4],[2,4,2,5],[3,4,3,5],[4,4,4,5],[0,5,1,5]],"edges":[]},{"id":"4-DominoBrane-L5","group":"Ladder \u00b7 4-set","name":"L5","n":4,"w":5,"h":6,"clues":[[null,0,null,null,null],[2,3,null,null,null],[3,null,null,null,null],[4,null,null,0,null],[null,3,null,null,null],[1,1,null,null,null]],"sol":[[2,0,0,4,4],[2,3,3,1,4],[3,3,0,1,4],[4,4,0,0,2],[1,3,3,0,2],[1,1,1,2,2]],"tiles":[[0,0,1,0],[2,0,3,0],[4,0,4,1],[0,1,0,2],[1,1,1,2],[2,1,3,1],[2,2,3,2],[4,2,4,3],[0,3,0,4],[1,3,1,4],[2,3,3,3],[2,4,3,4],[4,4,4,5],[0,5,1,5],[2,5,3,5]],"edges":[]},{"id":"4-DominoBrane-L6","group":"Ladder \u00b7 4-set","name":"L6","n":4,"w":5,"h":6,"clues":[[null,4,0,null,null],[null,null,null,null,null],[null,2,null,null,null],[0,2,null,4,null],[3,null,null,null,null],[null,null,3,null,null]],"sol":[[1,4,0,0,0],[1,4,0,2,2],[0,2,4,1,1],[0,2,4,4,1],[3,2,3,4,1],[3,2,3,3,3]],"tiles":[[0,0,1,0],[2,0,3,0],[4,0,4,1],[0,1,0,2],[1,1,2,1],[3,1,3,2],[1,2,2,2],[4,2,4,3],[0,3,0,4],[1,3,1,4],[2,3,3,3],[2,4,3,4],[4,4,4,5],[0,5,1,5],[2,5,3,5]],"edges":[]},{"id":"4-DominoBrane-L7","group":"Ladder \u00b7 4-set","name":"L7","n":4,"w":5,"h":6,"clues":[[3,null,null,null,4],[null,null,2,1,null],[null,4,2,null,4],[null,0,null,null,null],[3,null,1,1,null],[null,null,null,null,null]],"sol":[[3,3,3,4,4],[3,4,2,1,4],[2,4,2,1,4],[2,0,2,2,0],[3,0,1,1,0],[3,1,1,0,0]],"tiles":[[0,0,1,0],[2,0,2,1],[3,0,3,1],[4,0,4,1],[0,1,1,1],[0,2,1,2],[2,2,2,3],[3,2,3,3],[4,2,4,3],[0,3,1,3],[0,4,1,4],[2,4,2,5],[3,4,3,5],[4,4,4,5],[0,5,1,5]],"edges":[]},{"id":"6-DominoBrane-001","group":"Classic \u00b7 6-set","name":"#1","n":6,"w":7,"h":8,"clues":[[0,null,null,0,null,null,0],[null,1,null,1,null,1,null],[3,null,2,2,2,null,4],[null,6,null,3,null,3,null],[3,null,4,3,4,null,5],[null,5,null,2,null,5,null],[6,null,4,1,1,null,6],[null,6,null,0,null,2,null]],"sol":[[0,1,5,0,0,0,0],[0,1,5,1,1,1,4],[3,2,2,2,2,1,4],[3,6,6,3,4,3,5],[3,4,4,3,4,3,5],[3,5,4,2,2,5,5],[6,5,4,1,1,6,6],[6,6,6,0,0,2,2]],"tiles":[[0,0,1,0],[2,0,3,0],[4,0,5,0],[6,0,6,1],[0,1,0,2],[1,1,1,2],[2,1,3,1],[4,1,5,1],[2,2,3,2],[4,2,4,3],[5,2,5,3],[6,2,6,3],[0,3,0,4],[1,3,1,4],[2,3,3,3],[2,4,2,5],[3,4,3,5],[4,4,5,4],[6,4,6,5],[0,5,1,5],[4,5,5,5],[0,6,1,6],[2,6,3,6],[4,6,5,6],[6,6,6,7],[0,7,1,7],[2,7,3,7],[4,7,5,7]],"edges":[]}]</script>
+<script>
+"use strict";
+// ---------- constants ----------
+const D = 1, L = 2, N = 4;                     // edge kinds: tile (domino), link, unused
+const MARKS = [D | L | N, L | N, L, D, D | L]; // undecided, wall, link, tile, chain
+const MARK_NAME = { 7: 'undecided', 6: 'wall', 2: 'link', 1: 'tile', 3: 'chain' };
+const PUZZLES = JSON.parse(document.getElementById('puzzles').textContent);
+const S = 64, PAD = 30;                         // cell size and label margin in SVG units
+
+const bits = m => { const r = []; for (let i = 0; m; i++, m >>>= 1) if (m & 1) r.push(i); return r; };
+const single = m => m !== 0 && (m & (m - 1)) === 0;
+const lowbit = m => bits(m)[0];
+
+// ---------- geometry for one puzzle ----------
+function geometry(P) {
+  const w = P.w, h = P.h, n = P.n;
+  const cells = []; const idx = {};
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { idx[x + ',' + y] = cells.length; cells.push([x, y]); }
+  const edges = []; const edgeOf = {};
+  for (const [x, y] of cells) for (const [i, j] of [[x + 1, y], [x, y + 1]]) {
+    if (i < w && j < h) { const u = idx[x + ',' + y], v = idx[i + ',' + j]; edgeOf[u + ',' + v] = edges.length; edges.push([u, v]); }
+  }
+  const inc = cells.map(() => []);
+  edges.forEach(([u, v], e) => { inc[u].push(e); inc[v].push(e); });
+  const dominoes = [];
+  for (let a = 0; a <= n; a++) for (let b = a; b <= n; b++) dominoes.push([a, b]);
+  const domIndex = (a, b) => dominoes.findIndex(([p, q]) => p === Math.min(a, b) && q === Math.max(a, b));
+  const cn = c => String.fromCharCode(97 + cells[c][0]) + (cells[c][1] + 1);
+  const en = e => cn(edges[e][0]) + '-' + cn(edges[e][1]);
+  const ds = m => bits(m).join('/');
+  return { w, h, n, cells, idx, edges, edgeOf, inc, dominoes, domIndex, cn, en, ds,
+           edgeBetween: (u, v) => edgeOf[Math.min(u, v) + ',' + Math.max(u, v)] };
+}
+
+// ---------- the hint engine: a port of rate.py's basic rules, with its wording ----------
+class Contradiction extends Error {}
+
+function makeEngine(G) {
+  const nd = G.dominoes.length;
+  const compatible = (cu, cv, i) => { const [a, b] = G.dominoes[i];
+    return ((cu >> a) & 1 && (cv >> b) & 1) || ((cu >> b) & 1 && (cv >> a) & 1); };
+  const vis = k => k === D ? 'tile' : k === L ? 'link' : !(k & D) ? 'wall' : k === (D | L) ? 'chain' : 'open';
+  let notes = null, ST = null;
+
+  function placedAt(i) {
+    const [, kind, dom] = ST;
+    for (let f = 0; f < G.edges.length; f++) if (kind[f] === D && dom[f] === (1 << i)) return f;
+    return null;
+  }
+  function usedTilesReason(e, cu, cv) {
+    const seen = new Set(), where = [];
+    for (const a of bits(cu)) for (const b of bits(cv)) {
+      const key = Math.min(a, b) + ':' + Math.max(a, b); if (seen.has(key)) continue; seen.add(key);
+      const f = placedAt(G.domIndex(a, b));
+      where.push(`[${key}] ` + (f !== null && f !== e ? `(at ${G.en(f)})` : '(cannot go here)'));
+    }
+    where.sort();
+    if (where.length === 1) return `the only possible tile, ${where[0]}, is already used`;
+    return 'the possible tiles ' + where.slice(0, -1).join(', ') + ' and ' + where[where.length - 1] + ' are already used';
+  }
+  function whyNot(e, t) {
+    const [cand, kind, dom] = ST; const [u, v] = G.edges[e]; const word = t === D ? 'tile' : 'link';
+    for (const x of [u, v]) for (const f of G.inc[x]) if (f !== e && kind[f] === t) return `${G.cn(x)} already has its ${word} (${G.en(f)})`;
+    for (const x of [u, v]) {
+      const sure = G.inc[x].filter(f => f !== e && kind[f] & (D | L) && !(kind[f] & N));
+      if (sure.length >= 2) return `${G.cn(x)} already has both its chain edges (${sure.map(G.en).join(' and ')})`;
+    }
+    if (t === L && !(cand[u] & cand[v])) return 'the numbers cannot match';
+    if (t === D && !bits(dom[e]).some(i => compatible(cand[u], cand[v], i))) return usedTilesReason(e, cand[u], cand[v]);
+    return 'ruled out earlier';
+  }
+  function noteEdge(e, old, nw, msg) {
+    if (!notes || vis(old) === vis(nw)) return;
+    let extra = '';
+    if (nw === D || nw === L) {
+      const other = nw === D ? L : D; const why = whyNot(e, other);
+      if (!msg.includes(why)) extra = `; and it cannot be a ${other === L ? 'link' : 'tile'}: ${why}`;
+    }
+    const what = { chain: 'in the chain (tile or link)', open: 'undecided' }[vis(nw)] || 'a ' + vis(nw);
+    notes.push({ text: `${G.en(e)} is ${what}: ${msg}${extra}`, edge: e, wall: vis(nw) === 'wall', kind: vis(nw) });
+  }
+  function note(text, cell) { if (notes) notes.push({ text, cell }); }
+  function tileReason(e, o, removed, co) {
+    const parts = [];
+    for (const x of bits(removed)) {
+      const said = [], seen = new Set();
+      for (const y of bits(co)) {
+        const a = Math.min(x, y), b = Math.max(x, y); if (seen.has(a + ':' + b)) continue; seen.add(a + ':' + b);
+        const f = placedAt(G.domIndex(a, b));
+        said.push(f !== null && f !== e ? `[${a}:${b}], already placed at ${G.en(f)}` : `[${a}:${b}], which cannot go here`);
+      }
+      parts.push(`${x} would make ` + said.join(' or '));
+    }
+    return `it shares a tile with ${G.cn(o)}, where ` + parts.join('; ');
+  }
+  function noLinkReason(c, ds) {
+    const [cand, kind] = ST; const opts = [];
+    for (const e of G.inc[c]) { const [u, v] = G.edges[e]; const o = u === c ? v : u; if (kind[e] & L) opts.push(`${G.cn(o)} (${G.ds(cand[o])})`); }
+    if (!opts.length) return 'none of its neighbours can be its link';
+    return 'the neighbours it could link to are ' + opts.join(', ') + ', none of which can be ' + ds.join('/');
+  }
+  function noTileReason(c, d) {
+    const [cand, kind] = ST; const parts = [];
+    for (const e of G.inc[c]) {
+      if (!(kind[e] & D)) continue;
+      const [u, v] = G.edges[e]; const o = u === c ? v : u; const said = [];
+      for (const y of bits(cand[o])) { const a = Math.min(d, y), b = Math.max(d, y); const f = placedAt(G.domIndex(a, b));
+        said.push(f !== null && f !== e ? `[${a}:${b}] already at ${G.en(f)}` : `[${a}:${b}] cannot go there`); }
+      parts.push(`${G.cn(o)} (${G.ds(cand[o])}): ` + said.join(', '));
+    }
+    if (!parts.length) return 'it has no possible tile partner left';
+    return 'its possible partners give only used tiles - ' + parts.join('; ');
+  }
+
+  // One sweep of the basic rules. Returns true if anything changed.
+  function tier1(st) {
+    ST = st; const [cand, kind, dom] = st; let changed = false;
+    // edges: what each edge can be, and what it says about its two cells
+    for (let e = 0; e < G.edges.length; e++) {
+      const [u, v] = G.edges[e]; let k = kind[e], cu = cand[u], cv = cand[v], dm = dom[e];
+      if (k & D) { let d2 = 0; for (const i of bits(dm)) if (compatible(cu, cv, i)) d2 |= 1 << i; dm = d2; if (!dm) k &= ~D; }
+      if (k & L && !(cu & cv)) k &= ~L;
+      if (k & N && single(cu) && cu === cv) k &= ~N;
+      if (!k) throw new Contradiction();
+      if (k === L) { cu = cv = cu & cv; }
+      else if (k === N) { if (single(cu)) cv &= ~cu; if (single(cv)) cu &= ~cv; }
+      else if (k === D) { let nu = 0, nv = 0;
+        for (const i of bits(dm)) { const [a, b] = G.dominoes[i];
+          if ((cu >> a) & 1 && (cv >> b) & 1) { nu |= 1 << a; nv |= 1 << b; }
+          if ((cu >> b) & 1 && (cv >> a) & 1) { nu |= 1 << b; nv |= 1 << a; } }
+        cu = nu; cv = nv; }
+      if (!cu || !cv) throw new Contradiction();
+      if (k !== kind[e] || cu !== cand[u] || cv !== cand[v] || dm !== dom[e]) {
+        if (notes) {
+          const k0 = kind[e];
+          const msg = (k0 & D && !(k & D)) ? usedTilesReason(e, cu, cv) : (k0 & L && !(k & L)) ? 'the numbers cannot match'
+            : 'same-number neighbours are always joined (rule 2)';
+          noteEdge(e, k0, k, msg);
+          for (const [c, old, nw] of [[u, cand[u], cu], [v, cand[v], cv]]) if (old !== nw) {
+            const o = c === u ? v : u; let reason;
+            if (k === D) reason = tileReason(e, o, old & ~nw, cand[o]);
+            else if (k === N) reason = `next to ${G.cn(o)}, which cannot be its tile or link (${whyNot(e, L)}), so they differ (rule 2)`;
+            else if (k === L) reason = `next to ${G.cn(o)}, and they are linked, so equal`;
+            else reason = `next to ${G.cn(o)}`;
+            note(`${G.cn(c)} is ${G.ds(nw)} (was ${G.ds(old)}): ${reason}`, c);
+          }
+        }
+        kind[e] = k; cand[u] = cu; cand[v] = cv; dom[e] = dm; changed = true;
+      }
+    }
+    // support: a number needs a possible link partner and a possible tile partner, and at most one fixed twin outside its tile
+    for (let c = 0; c < G.cells.length; c++) {
+      const cc = cand[c]; let keep = 0; const reasons = {};
+      for (const d of bits(cc)) {
+        const m = 1 << d; let linkOk = false, domOk = false, fixedSame = 0;
+        for (const e of G.inc[c]) {
+          const [u, v] = G.edges[e]; const o = u === c ? v : u; const co = cand[o];
+          if (kind[e] & L && co & m) linkOk = true;
+          if (kind[e] & D && !domOk) for (const i of bits(dom[e])) { const [a, b] = G.dominoes[i];
+            if ((a === d && (co >> b) & 1) || (b === d && (co >> a) & 1)) { domOk = true; break; } }
+          if (co === m && !(kind[e] & D)) fixedSame++;
+        }
+        if (linkOk && domOk && fixedSame <= 1) keep |= m; else reasons[d] = !linkOk ? 'link' : !domOk ? 'tile' : 'rule2';
+      }
+      if (keep !== cc && notes) {
+        const fl = G.inc[c].find(e => kind[e] === L);
+        if (fl !== undefined && Object.values(reasons).every(r => r === 'link')) {
+          const [u, v] = G.edges[fl]; const o = u === c ? v : u;
+          note(`${G.cn(c)} is ${G.ds(keep)} (was ${G.ds(cc)}): it is linked to ${G.cn(o)}, which is ${G.ds(cand[o])}, and linked cells are equal`, c);
+        } else {
+          for (const r of ['link', 'tile', 'rule2']) {
+            const list = Object.keys(reasons).filter(d => reasons[d] === r).map(Number);
+            if (!list.length) continue;
+            if (r === 'tile') for (const d of list) note(`${G.cn(c)} cannot be ${d}: ${noTileReason(c, d)}`, c);
+            else if (r === 'link') note(`${G.cn(c)} cannot be ${list.join('/')}: ${noLinkReason(c, list)}`, c);
+            else note(`${G.cn(c)} cannot be ${list.join('/')}: it would have two same-number neighbours outside its tile (rule 2)`, c);
+          }
+        }
+      }
+      if (keep !== cc) { if (!keep) throw new Contradiction(); cand[c] = keep; changed = true; }
+    }
+    // each cell: exactly two chain edges, one tile and one link
+    for (let c = 0; c < G.cells.length; c++) {
+      const chain = G.inc[c].filter(e => kind[e] & (D | L)); const sure = chain.filter(e => !(kind[e] & N));
+      if (chain.length < 2 || sure.length > 2) throw new Contradiction();
+      if (chain.length === 2) { for (const e of chain) if (kind[e] & N) {
+          noteEdge(e, kind[e], kind[e] & ~N, `${G.cn(c)} has only two possible chain edges, and needs a tile and a link`);
+          kind[e] &= ~N; changed = true; } }
+      else if (sure.length === 2) { for (const e of chain) if (!sure.includes(e)) {
+          noteEdge(e, kind[e], N, `${G.cn(c)} already has both its chain edges (${sure.map(G.en).join(' and ')})`);
+          kind[e] = N; changed = true; } }
+      for (const t of [D, L]) {
+        const word = t === D ? 'tile' : 'link';
+        const can = G.inc[c].filter(e => kind[e] & t); const fixed = can.filter(e => kind[e] === t);
+        if (!can.length || fixed.length > 1) throw new Contradiction();
+        if (fixed.length) { for (const e of can) if (e !== fixed[0]) {
+            noteEdge(e, kind[e], kind[e] & ~t, `${G.cn(c)} already has its ${word} (${G.en(fixed[0])})`);
+            kind[e] &= ~t; changed = true; } }
+        else if (can.length === 1) { noteEdge(can[0], kind[can[0]], t, `it is the only possible ${word} for ${G.cn(c)}`);
+          kind[can[0]] = t; changed = true; }
+      }
+    }
+    // tiles: each is used once; a tile with only one possible place goes there
+    const placed = {};
+    for (let e = 0; e < G.edges.length; e++) if (kind[e] === D && single(dom[e])) {
+      const i = lowbit(dom[e]); if (i in placed) throw new Contradiction(); placed[i] = e; }
+    for (let i = 0; i < nd; i++) {
+      const m = 1 << i;
+      if (i in placed) { for (let e = 0; e < G.edges.length; e++) if (e !== placed[i] && dom[e] & m) { dom[e] &= ~m; changed = true; } continue; }
+      const where = []; for (let e = 0; e < G.edges.length; e++) if (kind[e] & D && dom[e] & m) where.push(e);
+      if (!where.length) throw new Contradiction();
+      if (where.length === 1) { const e = where[0];
+        if (kind[e] !== D || dom[e] !== m) { if (kind[e] !== D) { const [a, b] = G.dominoes[i];
+            noteEdge(e, kind[e], D, `it is the only place the tile [${a}:${b}] can go`); }
+          kind[e] = D; dom[e] = m; changed = true; } }
+    }
+    return changed;
+  }
+
+  const cellsIn = t => new Set((t.split(':')[0].match(/\b[a-z]\d+\b/g) || []));
+  function hint(st0) {
+    const st = [st0[0].slice(), st0[1].slice(), st0[2].slice()];
+    const log = [];
+    try {
+      for (let pass = 0; pass < 60; pass++) {
+        notes = [];
+        const changed = tier1(st);
+        log.push(...notes);
+        const real = notes.filter(x => !x.wall);
+        if (real.length) {
+          const cs = new Set(); real.forEach(x => cellsIn(x.text).forEach(c => cs.add(c)));
+          let keep = log.filter(x => real.includes(x) || [...cellsIn(x.text)].some(c => cs.has(c)));
+          const decided = new Set(keep.filter(x => x.kind === 'tile' || x.kind === 'link').map(x => x.text.split(' is ')[0]));
+          keep = keep.filter(x => !((x.kind === 'chain' || x.wall) && decided.has(x.text.split(' is ')[0]))).slice(0, 10);
+          return { type: 'step', notes: keep, state: st };
+        }
+        if (!changed) break;
+      }
+      return { type: 'none', state: st };
+    } catch (err) {
+      if (err instanceof Contradiction) return { type: 'contradiction' };
+      throw err;
+    } finally { notes = null; }
+  }
+  return { hint, tier1 };
+}
+
+// ---------- app state ----------
+let P, G, E, cand, kind, given, undoStack, selected = null, pen = false, pendingHint = null, highlight = null, checkErrors = null;
+
+function store(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {} }
+function recall(key) { try { return JSON.parse(localStorage.getItem(key)); } catch (e) { return null; } }
+
+function load(id) {
+  P = PUZZLES.find(p => p.id === id) || PUZZLES[0];
+  G = geometry(P); E = makeEngine(G);
+  const full = (1 << (P.n + 1)) - 1;
+  given = { cells: new Set(), edges: new Map() };
+  const fresh = () => {
+    cand = G.cells.map(([x, y]) => { const c = P.clues[y][x]; if (c !== null) { given.cells.add(G.idx[x + ',' + y]); return 1 << c; } return full; });
+    kind = G.edges.map(() => D | L | N);
+  };
+  fresh();
+  for (const [x1, y1, x2, y2, k] of P.edges || []) {
+    const e = G.edgeBetween(G.idx[x1 + ',' + y1], G.idx[x2 + ',' + y2]);
+    const val = { wall: L | N, link: L, tile: D }[k]; kind[e] = val; given.edges.set(e, val);
+  }
+  const saved = recall('db:' + P.id);
+  if (saved && saved.cand && saved.cand.length === cand.length && saved.kind.length === kind.length) { cand = saved.cand; kind = saved.kind; }
+  undoStack = []; selected = null; pendingHint = null; highlight = null; checkErrors = null;
+  store('db:last', P.id);
+  renderPicker(); renderKeys(); renderAll();
+  setHintOut('Hints follow the same reasoning a person would: corners, links, used tiles.');
+  document.getElementById('apply').disabled = true;
+}
+
+function snapshot() { undoStack.push([cand.slice(), kind.slice()]); if (undoStack.length > 300) undoStack.shift(); }
+function changedState() { pendingHint = null; highlight = null; checkErrors = null; document.getElementById('apply').disabled = true;
+  store('db:' + P.id, { cand, kind }); renderAll(); }
+
+// ---------- rendering ----------
+const svgNS = 'http://www.w3.org/2000/svg';
+function el(tag, attrs, parent) { const x = document.createElementNS(svgNS, tag); for (const k in attrs) x.setAttribute(k, attrs[k]); if (parent) parent.appendChild(x); return x; }
+
+function tileEdges() { return G.edges.map((_, e) => e).filter(e => kind[e] === D); }
+
+function domStatus() {
+  // tiles fully known: a tile edge whose two cells are single numbers
+  const count = new Map();
+  for (const e of tileEdges()) { const [u, v] = G.edges[e]; if (single(cand[u]) && single(cand[v])) {
+    const i = G.domIndex(lowbit(cand[u]), lowbit(cand[v])); count.set(i, (count.get(i) || []).concat([e])); } }
+  return count;
+}
+
+function liveProblems() {
+  const probs = { cells: new Set(), edges: new Set(), text: [] };
+  for (let c = 0; c < G.cells.length; c++) {
+    if (!cand[c]) { probs.cells.add(c); probs.text.push(`${G.cn(c)} has no numbers left`); }
+    const tiles = G.inc[c].filter(e => kind[e] === D), links = G.inc[c].filter(e => kind[e] === L);
+    if (tiles.length > 1) { probs.cells.add(c); probs.text.push(`${G.cn(c)} is in two tiles`); }
+    if (links.length > 1) { probs.cells.add(c); probs.text.push(`${G.cn(c)} has two links`); }
+  }
+  G.edges.forEach(([u, v], e) => {
+    if (kind[e] === L && single(cand[u]) && single(cand[v]) && cand[u] !== cand[v]) { probs.edges.add(e); probs.text.push(`${G.en(e)} links different numbers`); }
+  });
+  for (const [i, es] of domStatus()) if (es.length > 1) { es.forEach(e => probs.edges.add(e));
+    const [a, b] = G.dominoes[i]; probs.text.push(`[${a}:${b}] is used twice (${es.map(G.en).join(', ')})`); }
+  return probs;
+}
+
+function solved() {
+  for (let c = 0; c < G.cells.length; c++) { const [x, y] = G.cells[c]; if (cand[c] !== 1 << P.sol[y][x]) return false; }
+  const truth = new Set(P.tiles.map(([x1, y1, x2, y2]) => G.edgeBetween(G.idx[x1 + ',' + y1], G.idx[x2 + ',' + y2])));
+  for (let e = 0; e < G.edges.length; e++) if ((kind[e] === D) !== truth.has(e)) return false;
+  return true;
+}
+
+function renderAll() { renderBoard(); renderTally(); renderStatus(); }
+
+function renderBoard() {
+  const svg = document.getElementById('board');
+  const W = P.w * S, H = P.h * S;
+  svg.setAttribute('viewBox', `${-PAD} ${-PAD} ${W + PAD + 8} ${H + PAD + 8}`);
+  svg.innerHTML = '';
+  const probs = liveProblems();
+  const css = getComputedStyle(document.documentElement);
+  const col = n => css.getPropertyValue(n).trim();
+
+  // coordinate labels
+  for (let x = 0; x < P.w; x++) el('text', { x: x * S + S / 2, y: -10, 'text-anchor': 'middle', 'font-family': 'JetBrains Mono, monospace', 'font-size': 14, fill: col('--muted') }, svg).textContent = String.fromCharCode(97 + x);
+  for (let y = 0; y < P.h; y++) el('text', { x: -12, y: y * S + S / 2 + 5, 'text-anchor': 'middle', 'font-family': 'JetBrains Mono, monospace', 'font-size': 14, fill: col('--muted') }, svg).textContent = y + 1;
+
+  el('rect', { x: 0, y: 0, width: W, height: H, fill: col('--cell') }, svg);
+  // faint grid
+  for (let e = 0; e < G.edges.length; e++) {
+    const [u, v] = G.edges[e]; const [x1, y1] = G.cells[u], [x2, y2] = G.cells[v];
+    const line = x1 === x2 ? [x1 * S, y2 * S, (x1 + 1) * S, y2 * S] : [x2 * S, y1 * S, x2 * S, (y1 + 1) * S];
+    if (kind[e] === (D | L | N)) el('line', { x1: line[0], y1: line[1], x2: line[2], y2: line[3], stroke: col('--grid'), 'stroke-width': 1.5, 'stroke-dasharray': '3 5' }, svg);
+  }
+  // dominoes: tile edges become ivory tiles
+  for (const e of tileEdges()) {
+    const [u, v] = G.edges[e]; const [x1, y1] = G.cells[u], [x2, y2] = G.cells[v];
+    const x = Math.min(x1, x2) * S + 4, y = Math.min(y1, y2) * S + 4;
+    const wd = (Math.abs(x2 - x1) + 1) * S - 8, ht = (Math.abs(y2 - y1) + 1) * S - 8;
+    el('rect', { x, y, width: wd, height: ht, rx: 9, fill: col('--tile'), stroke: probs.edges.has(e) ? col('--warn') : col('--tile-rim'), 'stroke-width': probs.edges.has(e) ? 3 : 1.5 }, svg);
+    if (x1 === x2) el('line', { x1: x + 10, y1: y2 * S, x2: x + wd - 10, y2: y2 * S, stroke: col('--tile-rim'), 'stroke-width': 2 }, svg);
+    else el('line', { x1: x2 * S, y1: y + 10, x2: x2 * S, y2: y + ht - 10, stroke: col('--tile-rim'), 'stroke-width': 2 }, svg);
+  }
+  // highlights (hint / check)
+  const hl = new Set(highlight ? highlight.cells : []), hle = new Set(highlight ? highlight.edges : []);
+  const bad = new Set(checkErrors ? checkErrors.cells : []), bade = new Set(checkErrors ? checkErrors.edges : []);
+  for (let c = 0; c < G.cells.length; c++) {
+    const [x, y] = G.cells[c];
+    if (hl.has(c)) el('rect', { x: x * S + 2, y: y * S + 2, width: S - 4, height: S - 4, rx: 8, fill: 'none', stroke: col('--hint'), 'stroke-width': 3, class: 'flash' }, svg);
+    if (bad.has(c) || probs.cells.has(c)) el('rect', { x: x * S + 3, y: y * S + 3, width: S - 6, height: S - 6, rx: 8, fill: 'none', stroke: col('--warn'), 'stroke-width': 3 }, svg);
+    if (selected === c) el('rect', { x: x * S + 1.5, y: y * S + 1.5, width: S - 3, height: S - 3, rx: 8, fill: col('--accent-soft'), stroke: col('--accent'), 'stroke-width': 2.5 }, svg);
+  }
+  // numbers
+  const slots = P.n + 1, perRow = slots <= 3 ? slots : Math.ceil(slots / 2);
+  for (let c = 0; c < G.cells.length; c++) {
+    const [x, y] = G.cells[c]; const m = cand[c];
+    if (single(m)) {
+      const isGiven = given.cells.has(c);
+      el('text', { x: x * S + S / 2, y: y * S + S / 2 + 11, 'text-anchor': 'middle', 'font-family': 'Bricolage Grotesque, system-ui, sans-serif',
+        'font-weight': isGiven ? 800 : 600, 'font-size': 32, fill: isGiven ? col('--ink') : col('--accent') }, svg).textContent = lowbit(m);
+    } else {
+      for (let d = 0; d < slots; d++) {
+        if (!((m >> d) & 1)) continue;
+        const r = Math.floor(d / perRow), k = d % perRow, rows = Math.ceil(slots / perRow);
+        const inRow = r === rows - 1 ? slots - perRow * (rows - 1) : perRow;
+        const cx = x * S + S / 2 + (k - (inRow - 1) / 2) * 14, cy = y * S + S / 2 + (r - (rows - 1) / 2) * 17 + 5;
+        el('text', { x: cx, y: cy, 'text-anchor': 'middle', 'font-family': 'JetBrains Mono, monospace', 'font-size': 13, fill: col('--muted') }, svg).textContent = d;
+      }
+    }
+  }
+  // edges: walls, links, chain marks, and hit areas
+  for (let e = 0; e < G.edges.length; e++) {
+    const [u, v] = G.edges[e]; const [x1, y1] = G.cells[u], [x2, y2] = G.cells[v];
+    const vertical = x1 !== x2; // the dividing line is vertical when cells are side by side
+    const lx1 = vertical ? x2 * S : x1 * S, ly1 = vertical ? y1 * S : y2 * S;
+    const lx2 = vertical ? x2 * S : (x1 + 1) * S, ly2 = vertical ? (y1 + 1) * S : y2 * S;
+    const mx = (lx1 + lx2) / 2, my = (ly1 + ly2) / 2, k = kind[e];
+    const warn = probs.edges.has(e) || bade.has(e), hint = hle.has(e);
+    const stroke = warn ? col('--warn') : hint ? col('--hint') : col('--ink');
+    if (!(k & D) && k !== 0) el('line', { x1: lx1, y1: ly1, x2: lx2, y2: ly2, stroke, 'stroke-width': 4.5, 'stroke-linecap': 'round' }, svg);
+    if (k === L) { el('circle', { cx: mx, cy: my, r: 7, fill: warn ? col('--warn') : col('--accent'), stroke: col('--cell'), 'stroke-width': 2.5 }, svg); }
+    if (k === (D | L)) {
+      el('line', { x1: lx1, y1: ly1, x2: lx2, y2: ly2, stroke: hint ? col('--hint') : col('--accent'), 'stroke-width': 2, 'stroke-dasharray': '2 6', 'stroke-linecap': 'round' }, svg);
+      el('circle', { cx: mx, cy: my, r: 6, fill: col('--cell'), stroke: col('--accent'), 'stroke-width': 2 }, svg);
+    }
+    if (hint && (k & D) && k !== (D | L)) el('line', { x1: lx1, y1: ly1, x2: lx2, y2: ly2, stroke: col('--hint'), 'stroke-width': 3, 'stroke-dasharray': '6 5' }, svg);
+    const hit = el('rect', vertical ? { x: lx1 - 11, y: ly1 + 10, width: 22, height: S - 20 } : { x: lx1 + 10, y: ly1 - 11, width: S - 20, height: 22 }, svg);
+    hit.setAttribute('fill', 'transparent'); hit.style.cursor = 'pointer';
+    hit.addEventListener('click', ev => { ev.stopPropagation(); cycleEdge(e, ev.shiftKey ? -1 : 1); });
+    hit.addEventListener('contextmenu', ev => { ev.preventDefault(); ev.stopPropagation(); cycleEdge(e, -1); });
+  }
+  el('rect', { x: 0, y: 0, width: W, height: H, fill: 'none', stroke: col('--ink'), 'stroke-width': 5, rx: 3 }, svg);
+  // cell hit areas (under edges in z-order would block them, so add them as a layer with holes via pointer order)
+  for (let c = 0; c < G.cells.length; c++) {
+    const [x, y] = G.cells[c];
+    const r = el('rect', { x: x * S + 12, y: y * S + 12, width: S - 24, height: S - 24, fill: 'transparent' }, svg);
+    r.style.cursor = given.cells.has(c) ? 'default' : 'pointer';
+    r.addEventListener('click', () => { selected = c; renderBoard(); });
+  }
+}
+
+function renderTally() {
+  const t = document.getElementById('tally'); t.innerHTML = '';
+  const used = domStatus(); let placed = 0;
+  G.dominoes.forEach(([a, b], i) => {
+    const es = used.get(i) || []; if (es.length) placed++;
+    const d = document.createElement('div'); d.className = 'dom' + (es.length > 1 ? ' dupe' : es.length ? ' used' : '');
+    d.innerHTML = `<span>${a}</span><span>${b}</span>`;
+    d.title = es.length ? `[${a}:${b}] at ${es.map(G.en).join(', ')}` : `[${a}:${b}] not placed yet`;
+    t.appendChild(d);
+  });
+  document.getElementById('tally-note').textContent = `${placed} of ${G.dominoes.length} placed. A tile counts once both its numbers are set.`;
+}
+
+function renderStatus() {
+  const s = document.getElementById('status');
+  const probs = liveProblems();
+  if (solved()) { s.className = 'status ok'; s.textContent = 'Solved. Every tile is placed and the chain closes. Well done!';
+    store('db:done:' + P.id, true); renderPicker(); return; }
+  if (probs.text.length) { s.className = 'status warn'; s.textContent = probs.text.slice(0, 3).join(' · '); return; }
+  s.className = 'status'; s.textContent = `${P.group} ${P.name}: ${P.w}×${P.h}, ${G.dominoes.length} tiles, 0 to ${P.n}.`;
+}
+
+function renderPicker() {
+  const nav = document.getElementById('picker'); nav.innerHTML = '';
+  const groups = [...new Set(PUZZLES.map(p => p.group))];
+  for (const g of groups) {
+    const box = document.createElement('div'); box.className = 'group';
+    box.innerHTML = `<div class="group-label">${g}</div>`;
+    const chips = document.createElement('div'); chips.className = 'chips';
+    for (const p of PUZZLES.filter(q => q.group === g)) {
+      const b = document.createElement('button'); b.className = 'chip' + (recall('db:done:' + p.id) ? ' done' : '');
+      b.textContent = p.name; b.setAttribute('aria-pressed', P && p.id === P.id ? 'true' : 'false');
+      b.addEventListener('click', () => load(p.id)); chips.appendChild(b);
+    }
+    box.appendChild(chips); nav.appendChild(box);
+  }
+}
+
+function renderKeys() {
+  const k = document.getElementById('keys'); k.innerHTML = '';
+  k.style.gridTemplateColumns = `repeat(${Math.max(P.n + 1, 3)}, minmax(0, 1fr))`;
+  for (let d = 0; d <= P.n; d++) { const b = document.createElement('button'); b.textContent = d; b.addEventListener('click', () => pressDigit(d, false)); k.appendChild(b); }
+}
+
+function renderLegend() {
+  const items = [['undecided', 'dash'], ['wall: two different tiles', 'wall'], ['link: equal numbers, a join in the chain', 'link'],
+                 ['tile: two halves of one domino', 'tile'], ['chain: tile or link, not yet known', 'chain']];
+  const lg = document.getElementById('legend'); lg.innerHTML = '';
+  for (const [label, kindName] of items) {
+    const s = document.createElementNS(svgNS, 'svg'); s.setAttribute('viewBox', '0 0 34 16');
+    const line = a => el('line', Object.assign({ x1: 3, y1: 8, x2: 31, y2: 8, stroke: 'currentColor', 'stroke-linecap': 'round' }, a), s);
+    if (kindName === 'dash') line({ 'stroke-width': 1.5, 'stroke-dasharray': '3 4', opacity: 0.6 });
+    if (kindName === 'wall') line({ 'stroke-width': 4 });
+    if (kindName === 'link') { line({ 'stroke-width': 4 }); el('circle', { cx: 17, cy: 8, r: 5, fill: 'var(--accent)' }, s); }
+    if (kindName === 'tile') el('rect', { x: 2, y: 2, width: 30, height: 12, rx: 4, fill: 'var(--tile)', stroke: 'var(--tile-rim)' }, s);
+    if (kindName === 'chain') { line({ 'stroke-width': 2, 'stroke-dasharray': '2 5', stroke: 'var(--accent)' }); el('circle', { cx: 17, cy: 8, r: 4.5, fill: 'var(--cell)', stroke: 'var(--accent)', 'stroke-width': 2 }, s); }
+    const lab = document.createElement('span'); lab.textContent = label;
+    lg.appendChild(s); lg.appendChild(lab);
+  }
+}
+
+// ---------- editing ----------
+function cycleEdge(e, dir) {
+  if (given.edges.has(e)) return;
+  const i = MARKS.indexOf(kind[e]); const next = MARKS[((i < 0 ? 0 : i) + dir + MARKS.length) % MARKS.length];
+  snapshot(); kind[e] = next; changedState();
+}
+function pressDigit(d, invert) {
+  if (selected === null || given.cells.has(selected) || d > P.n) return;
+  const usePen = invert ? !pen : pen; snapshot();
+  if (usePen) cand[selected] = 1 << d; else { const nv = cand[selected] ^ (1 << d); if (!nv) { undoStack.pop(); return; } cand[selected] = nv; }
+  changedState();
+}
+function setMode(isPen) { pen = isPen; document.getElementById('mode-pen').setAttribute('aria-pressed', String(isPen)); document.getElementById('mode-pencil').setAttribute('aria-pressed', String(!isPen)); }
+
+// ---------- help ----------
+function setHintOut(html) { document.getElementById('hint-out').innerHTML = html; }
+const esc = s => s.replace(/[&<>]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[ch]));
+const fmt = s => esc(s).replace(/\[(\d+:\d+)\]/g, '<code>[$1]</code>').replace(/\b([a-z]\d+(?:-[a-z]\d+)?)\b/g, '<code>$1</code>');
+
+function findErrors() {
+  const errs = { cells: [], edges: [], text: [] };
+  for (let c = 0; c < G.cells.length; c++) { const [x, y] = G.cells[c]; const t = P.sol[y][x];
+    if (!((cand[c] >> t) & 1)) { errs.cells.push(c); errs.text.push(`${G.cn(c)} has had ${t} ruled out`); } }
+  const truth = new Set(P.tiles.map(([x1, y1, x2, y2]) => G.edgeBetween(G.idx[x1 + ',' + y1], G.idx[x2 + ',' + y2])));
+  G.edges.forEach(([u, v], e) => {
+    const [x1, y1] = G.cells[u], [x2, y2] = G.cells[v];
+    const t = truth.has(e) ? D : P.sol[y1][x1] === P.sol[y2][x2] ? L : N;
+    if (!(kind[e] & t)) { errs.edges.push(e); errs.text.push(`${G.en(e)} is marked ${MARK_NAME[kind[e]] || 'oddly'}, which rules out the true answer`); }
+  });
+  return errs;
+}
+
+function engineState() {
+  const dom = G.edges.map(() => (1 << G.dominoes.length) - 1);
+  return [cand.slice(), kind.slice(), dom];
+}
+
+function toMark(k) { return MARKS.includes(k) ? k : (k & D) ? (k === D ? D : (k & L ? D | L : D | L | N)) : (k === L ? L : L | N); }
+
+function doHint() {
+  checkErrors = null; highlight = null; pendingHint = null; document.getElementById('apply').disabled = true;
+  if (solved()) { setHintOut('Already solved.'); renderAll(); return; }
+  const errs = findErrors();
+  if (errs.text.length) {
+    checkErrors = errs; renderAll();
+    setHintOut('<b>Some marks disagree with the solution</b>, so a hint would build on them. Fix these first:<ol class="hint-list">' +
+      errs.text.slice(0, 6).map(t => `<li>${fmt(t)}</li>`).join('') + '</ol>');
+    return;
+  }
+  const r = E.hint(engineState());
+  if (r.type === 'step') {
+    const cells = new Set(), edges = new Set();
+    r.notes.forEach(x => { if (x.edge !== undefined) edges.add(x.edge); if (x.cell !== undefined) cells.add(x.cell); });
+    highlight = { cells: [...cells], edges: [...edges] };
+    pendingHint = { cand: r.state[0].slice(), kind: r.state[1].map(toMark) };
+    setHintOut('<b>Next steps</b>, each following from the ones before:<ol class="hint-list">' + r.notes.map(x => `<li>${fmt(x.text)}</li>`).join('') + '</ol>');
+    document.getElementById('apply').disabled = false;
+  } else if (r.type === 'contradiction') {
+    setHintOut('These marks break a rule somewhere. Try <b>Check</b>, or undo the last change.');
+  } else {
+    // no basic step: offer one true mark from the solution
+    const truth = P.tiles.map(([x1, y1, x2, y2]) => G.edgeBetween(G.idx[x1 + ',' + y1], G.idx[x2 + ',' + y2]));
+    const e = truth.find(f => kind[f] !== D);
+    if (e === undefined) { setHintOut('Every tile is marked. Set the remaining numbers.'); renderAll(); return; }
+    highlight = { cells: [], edges: [e] };
+    pendingHint = { cand: cand.slice(), kind: kind.slice() }; pendingHint.kind[e] = D;
+    setHintOut(`No basic step is left from here: this puzzle needs a harder kind of reasoning next (counting, the shape of a digit, or tracing the chain). One mark from the solution: <code>${G.en(e)}</code> is a tile.`);
+    document.getElementById('apply').disabled = false;
+  }
+  renderAll();
+}
+
+function applyHint() {
+  if (!pendingHint) return;
+  snapshot(); cand = pendingHint.cand; kind = pendingHint.kind.map((k, e) => given.edges.has(e) ? given.edges.get(e) : k);
+  for (const c of given.cells) { const [x, y] = G.cells[c]; cand[c] = 1 << P.clues[y][x]; }
+  const keepHighlight = highlight; changedState(); highlight = keepHighlight; renderBoard();
+}
+
+function doCheck() {
+  const errs = findErrors(); checkErrors = errs; highlight = null; renderAll();
+  if (!errs.text.length) setHintOut(solved() ? 'Solved.' : '<b>All marks agree with the solution.</b> Keep going.');
+  else setHintOut(`<b>${errs.text.length} mark${errs.text.length > 1 ? 's' : ''} disagree with the solution</b> (outlined in red):<ol class="hint-list">` +
+    errs.text.slice(0, 8).map(t => `<li>${fmt(t)}</li>`).join('') + '</ol>');
+}
+
+// ---------- wiring ----------
+document.getElementById('mode-pencil').addEventListener('click', () => setMode(false));
+document.getElementById('mode-pen').addEventListener('click', () => setMode(true));
+document.getElementById('clear-cell').addEventListener('click', () => {
+  if (selected === null || given.cells.has(selected)) return; snapshot(); cand[selected] = (1 << (P.n + 1)) - 1; changedState(); });
+document.getElementById('hint').addEventListener('click', doHint);
+document.getElementById('apply').addEventListener('click', applyHint);
+document.getElementById('check').addEventListener('click', doCheck);
+document.getElementById('undo').addEventListener('click', () => { const s = undoStack.pop(); if (!s) return; [cand, kind] = s; changedState(); });
+let restartArmed = false;
+document.getElementById('restart').addEventListener('click', ev => {
+  const b = ev.currentTarget;
+  if (!restartArmed) { restartArmed = true; b.textContent = 'Tap again to restart'; setTimeout(() => { restartArmed = false; b.textContent = 'Restart'; }, 2500); return; }
+  restartArmed = false; b.textContent = 'Restart';
+  snapshot(); store('db:' + P.id, null); const keep = undoStack; load(P.id); undoStack = keep; store('db:' + P.id, null);
+});
+document.addEventListener('keydown', ev => {
+  if (ev.target.closest && ev.target.closest('input, textarea')) return;
+  const map = { Digit0: 0, Digit1: 1, Digit2: 2, Digit3: 3, Digit4: 4, Digit5: 5, Digit6: 6, Numpad0: 0, Numpad1: 1, Numpad2: 2, Numpad3: 3, Numpad4: 4, Numpad5: 5, Numpad6: 6 };
+  if (ev.code in map) { pressDigit(map[ev.code], ev.shiftKey); ev.preventDefault(); return; }
+  if (selected !== null && ev.key.startsWith('Arrow')) {
+    const [x, y] = G.cells[selected]; const dx = { ArrowLeft: -1, ArrowRight: 1 }[ev.key] || 0, dy = { ArrowUp: -1, ArrowDown: 1 }[ev.key] || 0;
+    const nx = Math.min(P.w - 1, Math.max(0, x + dx)), ny = Math.min(P.h - 1, Math.max(0, y + dy));
+    selected = G.idx[nx + ',' + ny]; renderBoard(); ev.preventDefault();
+  }
+  if ((ev.metaKey || ev.ctrlKey) && ev.key === 'z') { document.getElementById('undo').click(); ev.preventDefault(); }
+});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => renderAll());
+new MutationObserver(() => renderAll()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+
+renderLegend();
+load(recall('db:last') || (PUZZLES[0] && PUZZLES[0].id));
+</script>
