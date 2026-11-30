@@ -205,6 +205,9 @@ function makeEngine(G) {
     return ((cu >> a) & 1 && (cv >> b) & 1) || ((cu >> b) & 1 && (cv >> a) & 1); };
   const vis = k => k === D ? 'tile' : k === L ? 'link' : !(k & D) ? 'wall' : k === (D | L) ? 'chain' : 'open';
   let notes = null, ST = null;
+  let domWhy = new Map();
+  let assumed = null;       // the edge or cell a what-if assumes, while tracing   // 'edge:domino' -> why that tile was ruled out on that edge
+  const cantGo = (e, i, a, b) => domWhy.get(e + ':' + i) || 'cannot go here';
 
   function placedAt(i) {
     const [, kind, dom] = ST;
@@ -216,7 +219,7 @@ function makeEngine(G) {
     for (const a of bits(cu)) for (const b of bits(cv)) {
       const key = Math.min(a, b) + ':' + Math.max(a, b); if (seen.has(key)) continue; seen.add(key);
       const f = placedAt(G.domIndex(a, b));
-      where.push(`[${key}] ` + (f !== null && f !== e ? `(at ${G.en(f)})` : '(cannot go here)'));
+      where.push(`[${key}] ` + (f !== null && f !== e ? `(at ${G.en(f)})` : `(${cantGo(e, G.domIndex(a, b))})`));
     }
     where.sort();
     if (where.length === 1) return `the only possible tile, ${where[0]}, is already used`;
@@ -224,6 +227,7 @@ function makeEngine(G) {
   }
   function whyNot(e, t) {
     const [cand, kind, dom] = ST; const [u, v] = G.edges[e]; const word = t === D ? 'tile' : 'link';
+    if (assumed && assumed.what === 'edge' && assumed.i === e) return 'that is what we supposed';
     for (const x of [u, v]) for (const f of G.inc[x]) if (f !== e && kind[f] === t) return `${G.cn(x)} already has its ${word} (${G.en(f)})`;
     for (const x of [u, v]) {
       const sure = G.inc[x].filter(f => f !== e && kind[f] & (D | L) && !(kind[f] & N));
@@ -231,7 +235,7 @@ function makeEngine(G) {
     }
     if (t === L && !(cand[u] & cand[v])) return 'the numbers cannot match';
     if (t === D && !bits(dom[e]).some(i => compatible(cand[u], cand[v], i))) return usedTilesReason(e, cand[u], cand[v]);
-    return 'ruled out earlier';
+    return 'that was already settled on the board';
   }
   function noteEdge(e, old, nw, msg) {
     if (!notes || vis(old) === vis(nw)) return;
@@ -251,7 +255,7 @@ function makeEngine(G) {
       for (const y of bits(co)) {
         const a = Math.min(x, y), b = Math.max(x, y); if (seen.has(a + ':' + b)) continue; seen.add(a + ':' + b);
         const f = placedAt(G.domIndex(a, b));
-        said.push(f !== null && f !== e ? `[${a}:${b}], already placed at ${G.en(f)}` : `[${a}:${b}], which cannot go here`);
+        said.push(f !== null && f !== e ? `[${a}:${b}], already placed at ${G.en(f)}` : `[${a}:${b}], which ${cantGo(e, G.domIndex(a, b))}`);
       }
       parts.push(`${x} would make ` + said.join(' or '));
     }
@@ -269,7 +273,7 @@ function makeEngine(G) {
       if (!(kind[e] & D)) continue;
       const [u, v] = G.edges[e]; const o = u === c ? v : u; const said = [];
       for (const y of bits(cand[o])) { const a = Math.min(d, y), b = Math.max(d, y); const f = placedAt(G.domIndex(a, b));
-        said.push(f !== null && f !== e ? `[${a}:${b}] already at ${G.en(f)}` : `[${a}:${b}] cannot go there`); }
+        said.push(f !== null && f !== e ? `[${a}:${b}] already at ${G.en(f)}` : `[${a}:${b}] ${cantGo(e, G.domIndex(a, b))}`); }
       parts.push(`${G.cn(o)} (${G.ds(cand[o])}): ` + said.join(', '));
     }
     if (!parts.length) return 'it has no possible tile partner left';
@@ -388,8 +392,9 @@ function makeEngine(G) {
     ST = st; const [cand, kind, dom] = st; let changed = false; const need = G.n + 2;
     for (let c = 0; c < G.cells.length; c++) {
       let s = 0; for (const e of G.inc[c]) if (kind[e] & D) s |= dom[e];
-      if (single(s)) { const mine = new Set(G.inc[c]);
-        for (let e = 0; e < G.edges.length; e++) if (!mine.has(e) && dom[e] & s) { dom[e] &= ~s; changed = true; } }
+      if (single(s)) { const mine = new Set(G.inc[c]); const [a, b] = G.dominoes[lowbit(s)];
+        for (let e = 0; e < G.edges.length; e++) if (!mine.has(e) && dom[e] & s) { dom[e] &= ~s;
+          domWhy.set(e + ':' + lowbit(s), `must sit next to ${G.cn(c)} (every possible partner of ${G.cn(c)} makes [${a}:${b}])`); changed = true; } }
     }
     for (let d = 0; d <= G.n; d++) {
       const m = 1 << d; const can = []; for (let c = 0; c < G.cells.length; c++) if (cand[c] & m) can.push(c);
@@ -405,6 +410,93 @@ function makeEngine(G) {
     return changed;
   }
 
+  // Digit shapes: each number's cells form one run of 4 (link, [d:d], link) and (n-2)/2 linked pairs,
+  // no two groups touching, and together they must make every [d:x] tile exactly once.
+  function digitShapes(st) {
+    ST = st; const [cand, kind, dom] = st; let changed = false;
+    const npairs = (G.n - 2) / 2;
+    const adj = G.cells.map(() => new Set());
+    G.edges.forEach(([u, v]) => { adj[u].add(v); adj[v].add(u); });
+    for (let d = 0; d <= G.n; d++) {
+      const m = 1 << d, dbl = 1 << G.domIndex(d, d);
+      const C = new Set(); for (let c = 0; c < G.cells.length; c++) if (cand[c] & m) C.add(c);
+      const F = [...C].filter(c => cand[c] === m);
+      const nbr = {}; C.forEach(c => nbr[c] = new Map());
+      G.edges.forEach(([u, v], e) => { if (C.has(u) && C.has(v)) { nbr[u].set(v, e); nbr[v].set(u, e); } });
+      const shapes = [];
+      G.edges.forEach(([u, v], e) => { if (C.has(u) && C.has(v) && kind[e] & L) shapes.push({ type: 'pair', cells: [u, v], links: [e] }); });
+      G.edges.forEach(([b, c], e) => {
+        if (!(C.has(b) && C.has(c) && kind[e] & D && dom[e] & dbl)) return;
+        for (const [a, eab] of nbr[b]) { if (a === c || !(kind[eab] & L)) continue;
+          for (const [z, ecz] of nbr[c]) { if (z === b || z === a || !(kind[ecz] & L) || nbr[a].has(z)) continue;
+            shapes.push({ type: 'run', cells: [a, b, c, z], links: [eab, ecz], dbl: e }); } }
+      });
+      const byCell = {}; shapes.forEach((x, i) => { x.i = i; x.cells.forEach(c => (byCell[c] = byCell[c] || []).push(x)); });
+      const partnerOptions = (group, doubles) => {
+        const others = [...group].filter(c => !doubles.has(c)); const opts = {};
+        for (const c of others) { const list = [];
+          for (const e of G.inc[c]) { if (!(kind[e] & D)) continue; const [u, v] = G.edges[e]; const o = u === c ? v : u; if (group.has(o)) continue;
+            for (const x of bits(cand[o])) if (x !== d && dom[e] & (1 << G.domIndex(d, x))) list.push([e, x]); }
+          if (!list.length) return null; opts[c] = list; }
+        const perfect = (cells, banned) => { const match = {};
+          const aug = (c, seen) => { for (const [, x] of opts[c]) { if (seen.has(x) || x === banned) continue; seen.add(x);
+              if (!(x in match) || aug(match[x], seen)) { match[x] = c; return true; } } return false; };
+          return cells.every(c => aug(c, new Set())); };
+        const usable = new Set();
+        for (const c of others) { const rest = others.filter(o => o !== c);
+          for (const [e, x] of opts[c]) if (!usable.has(e + ':' + x) && perfect(rest, x)) usable.add(e + ':' + x); }
+        return usable.size || !others.length ? usable : null;
+      };
+      const found = []; let nodes = 0, tooMany = false;
+      const ok = (x, blocked, runLeft, pairsLeft) => !((x.type === 'run' && !runLeft) || (x.type === 'pair' && !pairsLeft)) && !x.cells.some(c => blocked.has(c));
+      const walk = (chosen, used, blocked, runLeft, pairsLeft, lastFree) => {
+        if (++nodes > 60000 || found.length > 1500) { tooMany = true; return; }
+        const todo = F.filter(c => !used.has(c));
+        if (!todo.length && !runLeft && !pairsLeft) {
+          const doubles = new Set(); chosen.forEach(x => { if (x.type === 'run') { doubles.add(x.cells[1]); doubles.add(x.cells[2]); } });
+          const usable = partnerOptions(used, doubles); if (usable) found.push({ chosen, used, usable }); return;
+        }
+        let opts, free = false;
+        if (todo.length) { let best = null; for (const c of todo) { const o = (byCell[c] || []).filter(x => ok(x, blocked, runLeft, pairsLeft)); if (!best || o.length < best.length) best = o; } opts = best; }
+        else { opts = shapes.filter(x => x.i > lastFree && ok(x, blocked, runLeft, pairsLeft)); free = true; }
+        for (const x of opts) {
+          if (tooMany) return;
+          const nu = new Set(used), nb = new Set(blocked); x.cells.forEach(c => { nu.add(c); nb.add(c); adj[c].forEach(a => nb.add(a)); });
+          walk(chosen.concat([x]), nu, nb, runLeft - (x.type === 'run'), pairsLeft - (x.type === 'pair'), free ? x.i : lastFree);
+        }
+      };
+      walk([], new Set(), new Set(), 1, npairs, -1);
+      if (tooMany) continue;
+      if (!found.length) throw new Contradiction(`the ${d}s cannot be fitted as one run of 4 around [${d}:${d}]${npairs ? ` and ${npairs} pair${npairs > 1 ? 's' : ''}` : ''} without touching or repeating a tile`);
+      const possible = new Set(); found.forEach(f => f.used.forEach(c => possible.add(c)));
+      const always = [...found[0].used].filter(c => found.every(f => f.used.has(c)));
+      const dblEdges = new Set(found.map(f => f.chosen.find(x => x.type === 'run').dbl));
+      const linkAlways = found[0].chosen.flatMap(x => x.links).filter(e => found.every(f => f.chosen.some(x => x.links.includes(e))));
+      const usable = new Set(); found.forEach(f => f.usable.forEach(k => usable.add(k)));
+      const showSel = f => f.chosen.map(x => (x.type === 'run' ? 'run ' : 'pair ') + x.cells.map(G.cn).join('-')).join(' + ');
+      const groupsText = `one run of 4 around [${d}:${d}]${npairs ? ` and ${npairs} pair${npairs > 1 ? 's' : ''}` : ''}`;
+      const ways = found.length === 1 ? `the only way is ${showSel(found[0])}` :
+        found.length <= 3 ? `the ${found.length} ways are ${found.map(showSel).join('; ')}` : `there are ${found.length} ways, for example ${showSel(found[0])}`;
+      const summary = `the ${d}s must form ${groupsText}, no two groups touching, making every [${d}:x] tile once; ${ways}`;
+      const out = [...C].filter(c => !possible.has(c)), inn = always.filter(c => cand[c] !== m);
+      const list = cs => cs.length === 1 ? G.cn(cs[0]) : cs.slice(0, -1).map(G.cn).join(', ') + ' and ' + G.cn(cs[cs.length - 1]);
+      if (out.length && notes) notes.push({ text: `${list(out)} cannot be ${d}: ${summary}, and none of them uses ${out.length > 1 ? 'those cells' : 'it'}`, cells: out });
+      if (inn.length && notes) notes.push({ text: `${list(inn)} ${inn.length > 1 ? 'are' : 'is'} ${d}: ${summary}, and every one of them uses ${inn.length > 1 ? 'those cells' : 'it'}`, cells: inn });
+      for (const c of out) { cand[c] &= ~m; if (!cand[c]) throw new Contradiction(`${G.cn(c)} would have no number left`); changed = true; }
+      for (const c of inn) { cand[c] = m; changed = true; }
+      for (let e = 0; e < G.edges.length; e++) {
+        if (dom[e] & dbl && !dblEdges.has(e)) { dom[e] &= ~dbl; domWhy.set(e + ':' + G.domIndex(d, d), `cannot go here, as no way of fitting the ${d}s puts [${d}:${d}] there`); changed = true; }
+        for (let x = 0; x <= G.n; x++) { if (x === d) continue; const bit = 1 << G.domIndex(d, x);
+          if (dom[e] & bit && !usable.has(e + ':' + x)) { dom[e] &= ~bit;
+            domWhy.set(e + ':' + G.domIndex(d, x), `cannot go here, as no way of fitting the ${d}s makes [${Math.min(d, x)}:${Math.max(d, x)}] there`); changed = true; } }
+      }
+      for (const e of linkAlways) if (kind[e] !== L) { noteEdge(e, kind[e], L, `${summary}, and in every one ${G.en(e)} joins two ${d}s`); kind[e] = L; changed = true; }
+      if (dblEdges.size === 1) { const e = [...dblEdges][0]; if (kind[e] !== D || dom[e] !== dbl) {
+          noteEdge(e, kind[e], D, `it is the tile [${d}:${d}]: ${summary}`); kind[e] = D; dom[e] = dbl; changed = true; } }
+    }
+    return changed;
+  }
+
   // Loop rule: no closed loop before every cell is in the chain.
   function loopRule(st) {
     ST = st; const [, kind] = st; const n = G.cells.length;
@@ -412,7 +504,8 @@ function makeEngine(G) {
     const find = a => { while (parent[a] !== a) { parent[a] = parent[parent[a]]; a = parent[a]; } return a; };
     for (let e = 0; e < G.edges.length; e++) if (kind[e] === D || kind[e] === L) {
       const [u, v] = G.edges[e]; const ru = find(u), rv = find(v);
-      if (ru === rv) { if (size[ru] < n) throw new Contradiction(`the chain would close into a loop of ${size[ru]} cells, leaving others out`); continue; }
+      if (ru === rv) { if (size[ru] < n) { const loop = G.cells.map((_, c) => c).filter(c => find(c) === ru).map(G.cn);
+          throw new Contradiction(`the chain would close into a loop of ${size[ru]} cells (${loop.join(', ')}), leaving the others out`); } continue; }
       parent[ru] = rv; size[rv] += size[ru];
     }
     let changed = false;
@@ -480,24 +573,44 @@ function makeEngine(G) {
   const describe = o => o.what === 'cell' ? `${G.cn(o.i)} is ${lowbit(o.m)}` : `${G.en(o.i)} is a ${({ 1: 'tile', 2: 'link', 4: 'plain wall (not joined)' })[o.m]}`;
 
   function trace(st) {
+    let best = null, tried = 0;
     for (const o of options(st)) {
+      const r = traceOne(st, o);
+      if (r) { tried++; if (!best || r.steps.length + r.skipped < best.steps.length + best.skipped) best = r; if (tried >= 8 || best.steps.length <= 3) break; }
+    }
+    return best;
+  }
+
+  function traceOne(st, o) {
+    {
       const t = copy(st);
       if (o.what === 'cell') t[0][o.i] = o.m; else t[1][o.i] = o.m;
-      notes = [];
-      try { fixAll(t); }
+      notes = []; assumed = o;
+      try { fixAll(t); assumed = null; }
       catch (err) {
+        assumed = null;
         if (!(err instanceof Contradiction)) throw err;
-        // show the steps that lead to the contradiction: those about the cells it names,
-        // or, for a loop or chain problem, the tiles and links that built the chain
-        const named = new Set(err.why.match(/\b[a-z]\d+\b/g) || []);
-        const all = notes.filter(x => !x.wall);
-        let rel = named.size ? all.filter(x => [...cellsIn(x.text)].some(c => named.has(c))) : all.filter(x => x.kind === 'tile' || x.kind === 'link');
-        if (!rel.length) rel = all;
-        const steps = rel.map(x => x.text);
+        // keep the steps the contradiction depends on, then the steps those depend on, and so on
+        const all = notes.filter(x => !x.wall || true);
+        const needed = new Set(err.why.match(/\b[a-z]\d+\b/g) || []);
+        cellsIn(describe(o) + ':').forEach(c => needed.add(c));
+        const chain = [];
+        for (let i = all.length - 1; i >= 0; i--) {
+          const subj = cellsIn(all[i].text);
+          if ([...subj].some(c => needed.has(c))) {
+            chain.unshift(all[i]);
+            (all[i].text.match(/\b[a-z]\d+\b/g) || []).forEach(c => needed.add(c));
+          }
+        }
+        const steps = chain.map(x => {
+          const i = x.text.indexOf(':'); const head = x.text.slice(0, i), rest = x.text.slice(i);
+          return head.replace(/ (is|are) (?=(a |in |undecided|\d))/, ' would be ').replace(' cannot be ', ' could not be ') +
+                 rest.replace(' has only two possible chain edges', ' is left with only two possible chain edges');
+        });
         notes = null;
         const after = copy(st);
         if (o.what === 'cell') after[0][o.i] &= ~o.m; else after[1][o.i] &= ~o.m;
-        return { option: o, steps: steps.slice(-6), skipped: Math.max(0, steps.length - 6), why: err.why, state: after };
+        return { option: o, steps: steps.slice(-12), skipped: Math.max(0, steps.length - 12), why: err.why, state: after };
       }
     }
     notes = null;
@@ -505,9 +618,9 @@ function makeEngine(G) {
   }
 
   function hint(st0) {
-    const st = copy(st0);
+    const st = copy(st0); domWhy = new Map();
     try {
-      const step = stepFrom(st, [['basics', tier1], ['counting', counting], ['loop rule', loopRule]]);
+      const step = stepFrom(st, [['basics', tier1], ['counting', counting], ['loop rule', loopRule], ['digit shapes', digitShapes]]);
       if (step) return { type: 'step', tier: step.tier, notes: step.notes, state: st };
       if (solvedState(st)) return { type: 'none', state: st };
       const tr = trace(st);
@@ -808,17 +921,17 @@ function doHint() {
   const r = E.hint(engineState());
   if (r.type === 'step') {
     const cells = new Set(), edges = new Set();
-    r.notes.forEach(x => { if (x.edge !== undefined) edges.add(x.edge); if (x.cell !== undefined) cells.add(x.cell); });
+    r.notes.forEach(x => { if (x.edge !== undefined) edges.add(x.edge); if (x.cell !== undefined) cells.add(x.cell); (x.cells || []).forEach(c => cells.add(c)); });
     highlight = { cells: [...cells], edges: [...edges] };
     pendingHint = { cand: r.state[0].slice(), kind: r.state[1].map(toMark) };
-    const tierNote = { basics: '', counting: ' (counting)', 'loop rule': ' (loop rule)' }[r.tier] || '';
+    const tierNote = { basics: '', counting: ' (counting)', 'loop rule': ' (loop rule)', 'digit shapes': ' (digit shapes)' }[r.tier] || '';
     setHintOut(`<b>Next steps${tierNote}</b>, each following from the ones before:<ol class="hint-list">` + r.notes.map(x => `<li>${fmt(x.text)}</li>`).join('') + '</ol>');
     document.getElementById('apply').disabled = false;
   } else if (r.type === 'trace') {
     const tr = r.trace, o = tr.option;
     highlight = o.what === 'edge' ? { cells: [], edges: [o.i] } : { cells: [o.i], edges: [] };
     pendingHint = { cand: r.state[0].slice(), kind: r.state[1].map(toMark) };
-    setHintOut(`<b>No direct step is left, so try a what-if.</b> Suppose ${fmt(E.describe(o))}. Then:` +
+    setHintOut(`<b>No direct step is left, so try a what-if.</b> Suppose ${fmt(E.describe(o))}. Then, one step at a time:` +
       '<ol class="hint-list">' + (tr.skipped ? `<li>…${tr.skipped} more step${tr.skipped > 1 ? 's' : ''}…</li>` : '') +
       tr.steps.map(t => `<li>${fmt(t)}</li>`).join('') + `<li><b>Contradiction:</b> ${fmt(tr.why)}.</li></ol>` +
       `So it is <b>not</b> true that ${fmt(E.describe(o))}.`);
@@ -832,7 +945,7 @@ function doHint() {
     if (e === undefined) { setHintOut('Every tile is marked. Set the remaining numbers.'); renderAll(); return; }
     highlight = { cells: [], edges: [e] };
     pendingHint = { cand: cand.slice(), kind: kind.slice() }; pendingHint.kind[e] = D;
-    setHintOut(`Nothing short is left from here: the next step needs the shape of a whole digit, or a longer what-if. One mark from the solution: <code>${G.en(e)}</code> is a tile.`);
+    setHintOut(`Nothing short is left from here: the next step needs a longer what-if. One mark from the solution: <code>${G.en(e)}</code> is a tile.`);
     document.getElementById('apply').disabled = false;
   }
   renderAll();
