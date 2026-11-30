@@ -143,7 +143,8 @@ class Rater:
     notes = None   # when a list, tier1 records human-readable reasons for visible changes
 
     def cn(self, c):
-        return '(%d,%d)' % self.cells[c]
+        x, y = self.cells[c]
+        return f'{chr(ord("a") + x)}{y + 1}'
 
     def en(self, e):
         u, v = self.edges[e]
@@ -952,9 +953,9 @@ class Rater:
 
     def describe(self, what, i, m):
         if what == 'cell':
-            return f"cell {self.cells[i]} is not {m.bit_length() - 1}"
+            return f"{self.cn(i)} is not {m.bit_length() - 1}"
         u, v = self.edges[i]
-        return f"edge {self.cells[u]}-{self.cells[v]} is not a {KIND[m]} edge"
+        return f"{self.en(i)} is not a {KIND[m]} edge"
 
     EDGE_MARK = {D: ' ', L: '=', N: '#', L | N: '|', D | L: '~', D | N: '?', D | L | N: '.'}
 
@@ -984,7 +985,7 @@ class Rater:
                 out.append(sep)
         return '\n'.join(out)
 
-    def board(self, st) -> str:
+    def board(self, st, labels=True) -> str:
         """Shared board format: each cell shows its candidates positionally (digit d in
         column d); heavy line = definite wall, light line = undecided, space = same tile."""
         cand, kind, _ = st
@@ -1025,9 +1026,9 @@ class Rater:
                     if is_link(ne, se):
                         seg = seg[:cw // 2] + '+' + seg[cw // 2 + 1:]
                     line += seg
-            out.append(line)
+            out.append(('   ' if labels else '') + line)
             if y < h:
-                line = ''
+                line = f'{y + 1:>2} ' if labels else ''
                 for x in range(w + 1):
                     s = edge_style(cell(x - 1, y), cell(x, y))
                     line += '+' if is_link(cell(x - 1, y), cell(x, y)) else ('┃', '│', ' ')[(HEAVY, LIGHT, NONE).index(s)]
@@ -1035,14 +1036,20 @@ class Rater:
                         c = cand[self.idx[x, y]]
                         line += ''.join(str(d) if (c >> d) & 1 else ' ' for d in range(cw))
                 out.append(line)
+        if labels:
+            out.insert(0, '    ' + ' '.join(chr(ord('a') + x).center(cw) for x in range(w)))
         return '\n'.join(out)
 
     def parse_board(self, text):
         """Read a board in the shared format (candidates by column; ' ' = same tile, '+' = link,
         heavy line = wall, light line = undecided) into a state."""
-        lines = [l.rstrip('\n') for l in text.splitlines() if any(ch in l for ch in '┃┏┗┠┣')]
-        indent = min(len(l) - len(l.lstrip()) for l in lines)
-        lines = [l[indent:] for l in lines]
+        def box(ch):
+            return '\u2500' <= ch <= '\u257f'
+        lines = []
+        for l in text.splitlines():
+            i = next((k for k, ch in enumerate(l) if box(ch)), None)
+            if i is not None:          # drop any row label / indent before the board's left edge
+                lines.append(l[i:])
         body = [l for l in lines if l[0] not in '┏┗']   # rows and dividers alternate
         rows, seps = body[0::2], body[1::2]
         cw = self.n + 1
@@ -1116,9 +1123,9 @@ class Rater:
                         shown, out = set(), []
                         for n in real[:max_notes]:
                             # explain with the background and wall steps that touch the same cells, earliest first
-                            cells = set(re.findall(r'\(\d+,\d+\)', n))
+                            cells = set(re.findall(r'\b[a-z]\d+\b', n.split(':')[0]))
                             for b in self.bg + walls:
-                                if b not in shown and cells & set(re.findall(r'\(\d+,\d+\)', b.split(':')[0])):
+                                if b not in shown and cells & set(re.findall(r'\b[a-z]\d+\b', b.split(':')[0])):
                                     out.append('  because ' + b)
                                     shown.add(b)
                             out.append(n)
