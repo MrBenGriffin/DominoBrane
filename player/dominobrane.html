@@ -18,7 +18,7 @@
   --warn: #c2352b;
   --ok: #24764a;
   /* the board: green felt and ivory tiles, apart in lightness as well as hue */
-  --felt: #6b9a7c; --felt-line: #2f4d3b; --wall: #15191e; --chain: #15191e;
+  --felt: #6b9a7c; --felt-alt: #5f8d71; --felt-line: #2f4d3b; --wall: #15191e; --chain: #15191e;
   --felt-pencil: #0e1f15; --felt-given: #0b0f0d; --felt-pen: #ffffff;
   --tile: #fffdf7; --tile-rim: #8f8873; --tile-pencil: #4f5a66; --tile-given: #15191e; --tile-pen: #2443c4;
   --mark: #15191e; --mark-ring: #fffdf7; --halo: #15191e; --board-hint: #ffcf3d;
@@ -30,7 +30,7 @@
   :root:not([data-theme="light"]) {
     --bg: #111519; --panel: #181d22; --ink: #e6eaee; --muted: #94a1ae; --grid: #3a444f;
     --cell: #1c2228; --accent: #86a0ff; --accent-soft: #86a0ff26;
-    --felt: #244333; --felt-line: #6d8f7a; --wall: #efe9da; --chain: #efe9da;
+    --felt: #244333; --felt-alt: #2f5342; --felt-line: #6d8f7a; --wall: #efe9da; --chain: #efe9da;
     --felt-pencil: #c9dccf; --felt-given: #ffffff; --felt-pen: #a9c1ff;
     --tile: #d9d2bf; --tile-rim: #8f8873; --tile-pencil: #46505a; --tile-given: #15191e; --tile-pen: #2443c4;
     --mark: #15191e; --mark-ring: #efe9da; --halo: #0b0f0d; --board-hint: #ffcf3d;
@@ -40,7 +40,7 @@
 :root[data-theme="dark"] {
   --bg: #111519; --panel: #181d22; --ink: #e6eaee; --muted: #94a1ae; --grid: #3a444f;
   --cell: #1c2228; --accent: #86a0ff; --accent-soft: #86a0ff26;
-  --felt: #244333; --felt-line: #6d8f7a; --wall: #efe9da; --chain: #efe9da;
+  --felt: #244333; --felt-alt: #2f5342; --felt-line: #6d8f7a; --wall: #efe9da; --chain: #efe9da;
     --felt-pencil: #c9dccf; --felt-given: #ffffff; --felt-pen: #a9c1ff;
     --tile: #d9d2bf; --tile-rim: #8f8873; --tile-pencil: #46505a; --tile-given: #15191e; --tile-pen: #2443c4;
     --mark: #15191e; --mark-ring: #efe9da; --halo: #0b0f0d; --board-hint: #ffcf3d;
@@ -222,6 +222,8 @@ kbd { font-family: var(--mono); font-size: 0.8em; border: 1px solid var(--grid);
         <p class="small" style="margin:0"><b>Numbers:</b> pick a cell, then tap a number. Pencil rules a number in or out; Pen sets it. Keys <kbd>0</kbd>–<kbd>6</kbd> and arrows work too (<kbd>Shift</kbd> swaps mode).</p>
         <p class="small" style="margin:0"><b>Edges:</b> tap the line between two cells to cycle undecided → chain → tile → link → wall → undecided: first say it is in the chain, then which kind of join. Right-click, <kbd>Shift</kbd>-tap, or press and hold on a touch screen, cycles the other way, so undecided to wall is a single right-click or long press.</p>
         <div class="legend" id="legend"></div>
+        <label class="small" style="display:flex;gap:8px;align-items:center;margin:0"><input type="checkbox" id="checker">
+          Chessboard shading: every tile covers one shaded and one plain square, so a closed-off area must have as many of each.</label>
         <p class="small" style="margin:0" id="num-note"></p>
       </details>
     </section>
@@ -965,6 +967,7 @@ function renderNumbers() {
   document.getElementById('num-note').innerHTML = `<b>Tally:</b> under each number, how many cells are set to it (out of ${need}) and how many could still hold it (?). When the ? count reaches ${need}, all of those cells hold it. Click a number to pick out every tile with that number. A tile lights up once both its numbers are set, and turns red if used twice.`;
 }
 
+let checker = !!recall('db:pref:checker');   // optional chessboard shading under the board
 let pressTimer = null, suppressClickUntil = 0;   // touch: press and hold an edge to cycle it backwards
 function renderBoard() {
   const svg = document.getElementById('board');
@@ -980,6 +983,7 @@ function renderBoard() {
   for (let y = 0; y < P.h; y++) el('text', { x: -12, y: y * S + S / 2 + 5, 'text-anchor': 'middle', 'font-family': 'JetBrains Mono, monospace', 'font-size': 14, fill: col('--muted') }, svg).textContent = y + 1;
 
   el('rect', { x: 0, y: 0, width: W, height: H, fill: col('--felt') }, svg);
+  if (checker) for (const [x, y] of G.cells) if ((x + y) % 2) el('rect', { x: x * S, y: y * S, width: S, height: S, fill: col('--felt-alt') }, svg);
   // faint grid
   for (let e = 0; e < G.edges.length; e++) {
     const [u, v] = G.edges[e]; const [x1, y1] = G.cells[u], [x2, y2] = G.cells[v];
@@ -1320,6 +1324,8 @@ function doCheck() {
 document.getElementById('mode-pencil').addEventListener('click', () => setMode(false));
 document.getElementById('mode-pen').addEventListener('click', () => setMode(true));
 document.getElementById('mode-toggle').addEventListener('click', () => setMode(!pen));
+{ const cb = document.getElementById('checker'); cb.checked = checker;
+  cb.addEventListener('change', () => { checker = cb.checked; store('db:pref:checker', checker); renderBoard(); }); }
 document.getElementById('more').addEventListener('click', ev => {
   const open = document.getElementById('controls').classList.toggle('more-open'); ev.currentTarget.setAttribute('aria-expanded', String(open)); });
 document.getElementById('clear-cell').addEventListener('click', () => {
