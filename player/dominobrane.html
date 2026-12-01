@@ -131,6 +131,10 @@ dialog.textboard .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10
 .dom.pick { border: 3px solid var(--accent); }
 .dom.pick span + span { border-left-color: var(--accent); }
 .dom.dim { opacity: 0.35; }
+button.dom { padding: 0; cursor: pointer; font-family: var(--mono); font-size: 0.9rem; line-height: inherit; }
+.dom.held { border: 2px dashed var(--ink); background: color-mix(in srgb, var(--tile) 55%, transparent); color: var(--ink); font-weight: 700; }
+.dom.held span + span { border-left: 2px dashed var(--ink); }
+.dom.held.pick { border: 3px dashed var(--accent); }
 .hint-list { margin: 0; padding-left: 1.3em; display: grid; gap: 6px; font-size: 0.88rem; line-height: 1.45; }
 .hint-list code, .small code { font-family: var(--mono); font-size: 0.85em; }
 .legend { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; align-items: center; font-size: 0.82rem; color: var(--muted); }
@@ -193,7 +197,7 @@ kbd { font-family: var(--mono); font-size: 0.8em; border: 1px solid var(--grid);
   </main>
   <dialog class="textboard" id="textboard" aria-labelledby="tb-title">
     <h2 id="tb-title" style="margin:0 0 6px;font-family:var(--display);font-size:1.02rem">Board as text</h2>
-    <p class="small" style="margin:0 0 8px">The current board in the shared text format, headed by the puzzle's ID. Copy it to share; or paste a board here (with or without the ID line) and load it.</p>
+    <p class="small" style="margin:0 0 8px">The current board in the shared text format, headed by the puzzle's ID (and followed by any held tiles). Copy it to share; or paste a board here (with or without the ID line) and load it.</p>
     <textarea id="tb-text" spellcheck="false" aria-label="Board text"></textarea>
     <div class="row">
       <button id="tb-copy" class="primary">Copy</button>
@@ -692,10 +696,13 @@ function makeEngine(G) {
       const firstVisible = log.findIndex(x => !x.wall);
       let seed = log.findIndex((x, i) => i >= firstVisible && x.edge !== undefined && (x.kind === 'tile' || x.kind === 'link'));
       if (seed < 0) seed = firstVisible;
-      const inThread = new Set([seed]);
+      const depsOf = i => { const out = []; for (let j = 0; j < i; j++) if ([...heads[j]].some(c => mentions[i].has(c))) out.push(j); return out; };
+      // earlier notes come in only as the seed's own prerequisites; later ones only if they build on the thread alone
+      const inThread = new Set([seed]), todo = [seed];
+      while (todo.length) for (const j of depsOf(todo.pop())) if (!inThread.has(j)) { inThread.add(j); todo.push(j); }
       for (let i = seed + 1; i < log.length; i++) {
-        const deps = []; for (let j = 0; j < i; j++) if ([...heads[j]].some(c => mentions[i].has(c))) deps.push(j);
-        if (deps.some(j => inThread.has(j)) && deps.every(j => inThread.has(j) || j < seed)) { deps.forEach(j => inThread.add(j)); inThread.add(i); }
+        const deps = depsOf(i);
+        if (deps.some(j => inThread.has(j)) && deps.every(j => inThread.has(j))) inThread.add(i);
       }
       let keep = log.filter((_, i) => inThread.has(i));
       const decided = new Set(keep.filter(x => x.kind === 'tile' || x.kind === 'link').map(x => x.text.split(' is ')[0]));
@@ -809,6 +816,7 @@ function makeEngine(G) {
 }
 
 // ---------- app state ----------
+let held = new Set();   // tiles the player has marked as spoken for, before placing them
 let P, G, E, cand, kind, given, undoStack, selected = null, pen = false, pendingHint = null, highlight = null, checkErrors = null;
 
 function store(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {} }
@@ -829,7 +837,8 @@ function load(id, remember = true) {
     const val = { wall: L | N, link: L, tile: D }[k]; kind[e] = val; given.edges.set(e, val);
   }
   const saved = recall('db:' + P.id);
-  if (saved && saved.cand && saved.cand.length === cand.length && saved.kind.length === kind.length) { cand = saved.cand; kind = saved.kind; }
+  held = new Set();
+  if (saved && saved.cand && saved.cand.length === cand.length && saved.kind.length === kind.length) { cand = saved.cand; kind = saved.kind; held = new Set(saved.held || []); }
   undoStack = []; selected = null; pendingHint = null; highlight = null; checkErrors = null; tallyDigit = null;
   if (remember) store('db:last', P.id);
   renderPicker(); renderKeys(); renderAll();
@@ -837,9 +846,9 @@ function load(id, remember = true) {
   document.getElementById('apply').disabled = true;
 }
 
-function snapshot() { undoStack.push([cand.slice(), kind.slice()]); if (undoStack.length > 300) undoStack.shift(); }
+function snapshot() { undoStack.push([cand.slice(), kind.slice(), [...held]]); if (undoStack.length > 300) undoStack.shift(); }
 function changedState() { pendingHint = null; highlight = null; checkErrors = null; document.getElementById('apply').disabled = true;
-  store('db:' + P.id, { cand, kind }); renderAll(); }
+  store('db:' + P.id, { cand, kind, held: [...held] }); renderAll(); }
 
 // ---------- rendering ----------
 const svgNS = 'http://www.w3.org/2000/svg';
@@ -1000,12 +1009,18 @@ function renderTally() {
   G.dominoes.forEach(([a, b], i) => {
     const es = used.get(i) || []; if (es.length) placed++;
     const pick = tallyDigit === null ? '' : (a === tallyDigit || b === tallyDigit) ? ' pick' : ' dim';
-    const d = document.createElement('div'); d.className = 'dom' + (es.length > 1 ? ' dupe' : es.length ? ' used' : '') + pick;
+    const isHeld = held.has(i) && !es.length;
+    const d = document.createElement('button'); d.type = 'button';
+    d.className = 'dom' + (es.length > 1 ? ' dupe' : es.length ? ' used' : isHeld ? ' held' : '') + pick;
     d.innerHTML = `<span>${a}</span><span>${b}</span>`;
-    d.title = es.length ? `[${a}:${b}] at ${es.map(G.en).join(', ')}` : `[${a}:${b}] not placed yet`;
+    d.title = es.length ? `[${a}:${b}] at ${es.map(G.en).join(', ')}`
+      : isHeld ? `[${a}:${b}] held: you know it is spoken for, though not yet placed. Click to release.` : `[${a}:${b}] not placed yet. Click to mark it as held (spoken for).`;
+    d.setAttribute('aria-pressed', String(isHeld));
+    d.addEventListener('click', () => { snapshot(); if (held.has(i)) held.delete(i); else held.add(i); changedState(); });
     t.appendChild(d);
   });
-  document.getElementById('tally-note').textContent = `${placed} of ${G.dominoes.length} tiles placed.`;
+  const nHeld = [...held].filter(i => !used.has(i)).length;
+  document.getElementById('tally-note').textContent = `${placed} of ${G.dominoes.length} tiles placed` + (nHeld ? `, ${nHeld} more held` : '') + '. Click a tile to mark it as held: spoken for, though not yet placed.';
 }
 
 function renderIdent() {
@@ -1241,7 +1256,7 @@ document.getElementById('clear-cell').addEventListener('click', () => {
 document.getElementById('hint').addEventListener('click', doHint);
 document.getElementById('apply').addEventListener('click', applyHint);
 document.getElementById('check').addEventListener('click', doCheck);
-document.getElementById('undo').addEventListener('click', () => { const s = undoStack.pop(); if (!s) return; [cand, kind] = s; changedState(); });
+document.getElementById('undo').addEventListener('click', () => { const s = undoStack.pop(); if (!s) return; [cand, kind] = s; held = new Set(s[2] || []); changedState(); });
 // ---------- board as text (the shared format used with rate.py) ----------
 const JUNCTION = ' ╷╻╵│╽╹╿┃╶┌┎└├┟┖┞┠╺┍┏┕┝┢┗┡┣╴┐┒┘┤┧┚┦┨─┬┰┴┼╁┸╀╂╼┮┲┶┾╆┺╄╊╸┑┓┙┥┪┛┩┫╾┭┱┵┽╅┹╃╉━┯┳┷┿╈┻╇╋';
 function boardText() {
@@ -1273,7 +1288,8 @@ function boardText() {
       out.push(row);
     }
   }
-  return `DominoBrane ${P.id}\n` + out.join('\n') + '\n';
+  const heldList = [...held].sort((a, b) => a - b).map(i => `[${G.dominoes[i][0]}:${G.dominoes[i][1]}]`);
+  return `DominoBrane ${P.id}\n` + out.join('\n') + '\n' + (heldList.length ? `held: ${heldList.join(' ')}\n` : '');
 }
 // Read a board in the shared format; returns [cand, kind] or throws an Error with a reason.
 function parseBoardText(text) {
@@ -1328,7 +1344,9 @@ document.getElementById('tb-load').addEventListener('click', () => {
   }
   try {
     const [nc, nk] = parseBoardText(text);
-    snapshot(); cand = nc; kind = nk; changedState();
+    const hm = /^\s*held:(.*)$/m.exec(text);
+    const nh = new Set(hm ? [...hm[1].matchAll(/\[(\d):(\d)\]/g)].map(m => G.domIndex(+m[1], +m[2])).filter(i => i >= 0) : []);
+    snapshot(); cand = nc; kind = nk; held = nh; changedState();
     tbMsg.textContent = 'Loaded.'; tb.close ? tb.close() : tb.removeAttribute('open');
   } catch (e) { tbMsg.textContent = 'Could not read it: ' + e.message; }
 });
