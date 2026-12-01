@@ -227,7 +227,7 @@ kbd { font-family: var(--mono); font-size: 0.8em; border: 1px solid var(--grid);
       </div>
       <details class="card" id="howto">
         <summary><h2>How to play</h2></summary>
-        <p class="small" style="margin:0"><b>Numbers:</b> pick a cell, then tap a number. Pencil rules a number in or out; Pen sets it. Keys <kbd>0</kbd>–<kbd>6</kbd> and arrows work too (<kbd>Shift</kbd> swaps mode).</p>
+        <p class="small" style="margin:0"><b>Numbers:</b> pick a cell, then tap a number. Pencil adds or removes small marks (a cell with none is open); Pen sets the number, and penning it again clears it and brings your pencil marks back. Keys <kbd>0</kbd>–<kbd>6</kbd> and arrows work too (<kbd>Shift</kbd> swaps mode).</p>
         <p class="small" style="margin:0"><b>Edges:</b> tap the line between two cells to cycle undecided → chain → tile → link → wall → undecided: first say it is in the chain, then which kind of join. Right-click, <kbd>Shift</kbd>-tap, or press and hold on a touch screen, cycles the other way, so undecided to wall is a single right-click or long press.</p>
         <div class="legend" id="legend"></div>
         <label class="small" style="display:flex;gap:8px;align-items:center;margin:0"><input type="checkbox" id="checker">
@@ -884,6 +884,22 @@ function makeEngine(G) {
 
 // ---------- app state ----------
 let held = new Set();   // tiles the player has marked as spoken for, before placing them
+// What the player wrote in each cell: pencil marks (a bitmask; 0 = none, the cell is open) and a pen
+// number (-1 = none). Pen sits on top of the pencils, so clearing it brings them back. The candidates
+// that the hints, checks and tallies read (cand) are derived: the given or pen number, else the pencil
+// marks, else anything.
+let marks = [], pens = [];
+function syncCand() {
+  const full = (1 << (P.n + 1)) - 1;
+  cand = G.cells.map(([x, y], c) => P.clues[y][x] !== null ? 1 << P.clues[y][x] : pens[c] >= 0 ? 1 << pens[c] : marks[c] || full);
+}
+// Write a full candidate list back as marks and pens (hints, pasted boards, old saves): a single is a pen number.
+function setFromCand(nc) {
+  const full = (1 << (P.n + 1)) - 1;
+  nc.forEach((m, c) => { if (given.cells.has(c) || m === cand[c]) return;
+    if (single(m)) pens[c] = lowbit(m); else { pens[c] = -1; marks[c] = m === full ? 0 : m; } });
+  syncCand();
+}
 let P, G, E, cand, kind, given, undoStack, selected = null, pen = false, pendingHint = null, highlight = null, checkErrors = null;
 
 function store(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {} }
@@ -904,8 +920,13 @@ function load(id, remember = true) {
     const val = { wall: L | N, link: L, tile: D }[k]; kind[e] = val; given.edges.set(e, val);
   }
   const saved = recall('db:' + P.id);
-  held = new Set();
-  if (saved && saved.cand && saved.cand.length === cand.length && saved.kind.length === kind.length) { cand = saved.cand; kind = saved.kind; held = new Set(saved.held || []); }
+  held = new Set(); marks = G.cells.map(() => 0); pens = G.cells.map(() => -1);
+  if (saved && saved.kind && saved.kind.length === kind.length) {
+    kind = saved.kind; held = new Set(saved.held || []);
+    if (saved.marks && saved.marks.length === cand.length) { marks = saved.marks; pens = saved.pens; }
+    else if (saved.cand && saved.cand.length === cand.length) setFromCand(saved.cand);   // saved before pencils became additive
+  }
+  syncCand();
   undoStack = []; selected = null; pendingHint = null; highlight = null; checkErrors = null; tallyDigit = null;
   if (remember) store('db:last', P.id);
   renderPicker(); renderKeys(); renderAll(); syncPickerBox(true);
@@ -913,9 +934,9 @@ function load(id, remember = true) {
   document.getElementById('apply').disabled = true;
 }
 
-function snapshot() { undoStack.push([cand.slice(), kind.slice(), [...held]]); if (undoStack.length > 300) undoStack.shift(); }
+function snapshot() { undoStack.push([marks.slice(), pens.slice(), kind.slice(), [...held]]); if (undoStack.length > 300) undoStack.shift(); }
 function changedState() { pendingHint = null; highlight = null; checkErrors = null; document.getElementById('apply').disabled = true;
-  store('db:' + P.id, { cand, kind, held: [...held] }); renderAll(); }
+  syncCand(); store('db:' + P.id, { marks, pens, kind, held: [...held] }); renderAll(); }
 
 // ---------- rendering ----------
 const svgNS = 'http://www.w3.org/2000/svg';
@@ -923,11 +944,13 @@ function el(tag, attrs, parent) { const x = document.createElementNS(svgNS, tag)
 
 function tileEdges() { return G.edges.map((_, e) => e).filter(e => kind[e] === D); }
 
+// a cell's number if it is given or penned (a lone pencil mark is still only a pencil mark), else -1
+const known = c => given.cells.has(c) ? lowbit(cand[c]) : pens[c];
 function domStatus() {
   // tiles fully known: a tile edge whose two cells are single numbers
   const count = new Map();
-  for (const e of tileEdges()) { const [u, v] = G.edges[e]; if (single(cand[u]) && single(cand[v])) {
-    const i = G.domIndex(lowbit(cand[u]), lowbit(cand[v])); count.set(i, (count.get(i) || []).concat([e])); } }
+  for (const e of tileEdges()) { const [u, v] = G.edges[e]; if (known(u) >= 0 && known(v) >= 0) {
+    const i = G.domIndex(known(u), known(v)); count.set(i, (count.get(i) || []).concat([e])); } }
   return count;
 }
 
@@ -948,7 +971,7 @@ function liveProblems() {
 }
 
 function solved() {
-  for (let c = 0; c < G.cells.length; c++) { const [x, y] = G.cells[c]; if (cand[c] !== 1 << P.sol[y][x]) return false; }
+  for (let c = 0; c < G.cells.length; c++) { const [x, y] = G.cells[c]; if (known(c) !== P.sol[y][x]) return false; }
   const truth = new Set(P.tiles.map(([x1, y1, x2, y2]) => G.edgeBetween(G.idx[x1 + ',' + y1], G.idx[x2 + ',' + y2])));
   for (let e = 0; e < G.edges.length; e++) if ((kind[e] === D) !== truth.has(e)) return false;
   return true;
@@ -963,7 +986,7 @@ function renderNumbers() {
   const need = P.n + 2;
   for (let d = 0; d <= P.n; d++) {
     let set = 0, could = 0;
-    for (let c = 0; c < G.cells.length; c++) { if (cand[c] === 1 << d) set++; if (cand[c] & (1 << d)) could++; }
+    for (let c = 0; c < G.cells.length; c++) { if (known(c) === d) set++; if (cand[c] & (1 << d)) could++; }
     const div = document.createElement('button');
     div.type = 'button'; div.setAttribute('aria-pressed', String(tallyDigit === d));
     div.addEventListener('click', () => { tallyDigit = tallyDigit === d ? null : d; renderNumbers(); renderTally(); });
@@ -1027,9 +1050,10 @@ function renderBoard() {
   const onTile = new Set(); for (const e of tileEdges()) G.edges[e].forEach(c => onTile.add(c));
   for (let c = 0; c < G.cells.length; c++) {
     const surface = onTile.has(c) ? '--tile' : '--felt';
-    const [x, y] = G.cells[c]; const m = cand[c];
-    if (single(m)) {
-      const isGiven = given.cells.has(c);
+    const [x, y] = G.cells[c];
+    const isGiven = given.cells.has(c), big = isGiven || pens[c] >= 0;
+    const m = big ? cand[c] : marks[c];          // pencil marks stay small, even a lone one; none = open
+    if (big) {
       el('text', { x: x * S + S / 2, y: y * S + S / 2 + 11, 'text-anchor': 'middle', 'font-family': 'Bricolage Grotesque, system-ui, sans-serif',
         'font-weight': isGiven ? 800 : 600, 'font-size': 32, fill: col(surface + (isGiven ? '-given' : '-pen')) }, svg).textContent = lowbit(m);
     } else {
@@ -1239,8 +1263,11 @@ function cycleEdge(e, dir) {
 }
 function pressDigit(d, invert) {
   if (selected === null || given.cells.has(selected) || d > P.n) return;
-  const usePen = invert ? !pen : pen; snapshot();
-  if (usePen) cand[selected] = 1 << d; else { const nv = cand[selected] ^ (1 << d); if (!nv) { undoStack.pop(); return; } cand[selected] = nv; }
+  const usePen = invert ? !pen : pen, c = selected;
+  if (!usePen && pens[c] >= 0) return;          // pencil does not write over a pen number
+  snapshot();
+  if (usePen) pens[c] = pens[c] === d ? -1 : d;  // pen the same number again to clear it: the pencils come back
+  else marks[c] ^= 1 << d;                       // pencil adds or removes a mark
   changedState();
 }
 function setMode(isPen) { pen = isPen; document.getElementById('mode-pen').setAttribute('aria-pressed', String(isPen)); document.getElementById('mode-pencil').setAttribute('aria-pressed', String(!isPen));
@@ -1316,8 +1343,7 @@ function doHint() {
 
 function applyHint() {
   if (!pendingHint) return;
-  snapshot(); cand = pendingHint.cand; kind = pendingHint.kind.map((k, e) => given.edges.has(e) ? given.edges.get(e) : k);
-  for (const c of given.cells) { const [x, y] = G.cells[c]; cand[c] = 1 << P.clues[y][x]; }
+  snapshot(); setFromCand(pendingHint.cand); kind = pendingHint.kind.map((k, e) => given.edges.has(e) ? given.edges.get(e) : k);
   const keepHighlight = highlight; changedState(); highlight = keepHighlight; renderBoard();
 }
 
@@ -1337,11 +1363,11 @@ document.getElementById('mode-toggle').addEventListener('click', () => setMode(!
 document.getElementById('more').addEventListener('click', ev => {
   const open = document.getElementById('controls').classList.toggle('more-open'); ev.currentTarget.setAttribute('aria-expanded', String(open)); });
 document.getElementById('clear-cell').addEventListener('click', () => {
-  if (selected === null || given.cells.has(selected)) return; snapshot(); cand[selected] = (1 << (P.n + 1)) - 1; changedState(); });
+  if (selected === null || given.cells.has(selected)) return; snapshot(); marks[selected] = 0; pens[selected] = -1; changedState(); });
 document.getElementById('hint').addEventListener('click', doHint);
 document.getElementById('apply').addEventListener('click', applyHint);
 document.getElementById('check').addEventListener('click', doCheck);
-document.getElementById('undo').addEventListener('click', () => { const s = undoStack.pop(); if (!s) return; [cand, kind] = s; held = new Set(s[2] || []); changedState(); });
+document.getElementById('undo').addEventListener('click', () => { const s = undoStack.pop(); if (!s) return; [marks, pens, kind] = s; held = new Set(s[3] || []); changedState(); });
 // ---------- board as text (the shared format used with rate.py) ----------
 const JUNCTION = ' ╷╻╵│╽╹╿┃╶┌┎└├┟┖┞┠╺┍┏┕┝┢┗┡┣╴┐┒┘┤┧┚┦┨─┬┰┴┼╁┸╀╂╼┮┲┶┾╆┺╄╊╸┑┓┙┥┪┛┩┫╾┭┱┵┽╅┹╃╉━┯┳┷┿╈┻╇╋';
 function boardText() {
@@ -1431,7 +1457,7 @@ document.getElementById('tb-load').addEventListener('click', () => {
     const [nc, nk] = parseBoardText(text);
     const hm = /^\s*held:(.*)$/m.exec(text);
     const nh = new Set(hm ? [...hm[1].matchAll(/\[(\d):(\d)\]/g)].map(m => G.domIndex(+m[1], +m[2])).filter(i => i >= 0) : []);
-    snapshot(); cand = nc; kind = nk; held = nh; changedState();
+    snapshot(); setFromCand(nc); kind = nk; held = nh; changedState();
     tbMsg.textContent = 'Loaded.'; tb.close ? tb.close() : tb.removeAttribute('open');
   } catch (e) { tbMsg.textContent = 'Could not read it: ' + e.message; }
 });
