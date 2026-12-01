@@ -347,14 +347,14 @@ function makeEngine(G) {
     }
     if (t === L && !(cand[u] & cand[v])) return 'the numbers cannot match';
     if (t === D && !bits(dom[e]).some(i => compatible(cand[u], cand[v], i))) return usedTilesReason(e, cand[u], cand[v]);
-    return 'that was already settled on the board';
+    return null;   // nothing separate to say: the forcing reason itself rules the other kind out
   }
   function noteEdge(e, old, nw, msg) {
     if (!notes || vis(old) === vis(nw)) return;
     let extra = '';
     if (nw === D || nw === L) {
       const other = nw === D ? L : D; const why = whyNot(e, other);
-      if (!msg.includes(why)) extra = `; and it cannot be a ${other === L ? 'link' : 'tile'}: ${why}`;
+      if (why && !msg.includes(why)) extra = `; and it cannot be a ${other === L ? 'link' : 'tile'}: ${why}`;
     }
     const what = { chain: 'in the chain (tile or link)', open: 'undecided' }[vis(nw)] || 'a ' + vis(nw);
     notes.push({ text: `${G.en(e)} is ${what}: ${msg}${extra}`, edge: e, wall: vis(nw) === 'wall', kind: vis(nw) });
@@ -419,7 +419,7 @@ function makeEngine(G) {
           for (const [c, old, nw] of [[u, cand[u], cu], [v, cand[v], cv]]) if (old !== nw) {
             const o = c === u ? v : u; let reason;
             if (k === D) reason = tileReason(e, o, old & ~nw, cand[o]);
-            else if (k === N) reason = `next to ${G.cn(o)}, which cannot be its tile or link (${whyNot(e, L)}), so they differ (rule 2)`;
+            else if (k === N) reason = `next to ${G.cn(o)}, which cannot be its tile or link (${whyNot(e, L) || 'ruled out earlier'}), so they differ (rule 2)`;
             else if (k === L) reason = `next to ${G.cn(o)}, and they are linked, so equal`;
             else reason = `next to ${G.cn(o)}`;
             note(`${G.cn(c)} is ${G.ds(nw)} (was ${G.ds(old)}): ${reason}`, c);
