@@ -18,8 +18,8 @@ A logic puzzle: fit a full set of dominoes into a rectangle so that they form
 
 ## In the browser
 
-Tap the line between two cells to mark it as a wall, a link (a join in the
-chain), a tile, or "in the chain, type not yet known". Pencil or pen numbers
+Tap the line between two cells to mark it as "in the chain, type not yet
+known", then a tile, a link (a join in the chain), or a wall. Pencil or pen numbers
 into cells. The tally shows which tiles and numbers are accounted for and flags
 any tile used twice. **Hint** explains the next step the way a person would
 reason it, from corner rules up to worked what-ifs; **Check** compares your

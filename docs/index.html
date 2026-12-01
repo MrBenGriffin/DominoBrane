@@ -18,13 +18,16 @@
   --muted: #5a6571;
   --grid: #b4bcc6;
   --cell: #f7f8f9;
-  --tile: #fffdf7;        /* domino ivory */
-  --tile-rim: #c7c2b4;
   --accent: #2443c4;      /* cobalt: links, selection, your marks */
   --accent-soft: #2443c41f;
   --hint: #e0a100;
   --warn: #c2352b;
   --ok: #24764a;
+  /* the board: green felt and ivory tiles, apart in lightness as well as hue */
+  --felt: #5f8f72; --felt-line: #2f4d3b; --wall: #15191e; --chain: #15191e;
+  --felt-pencil: #0e1f15; --felt-given: #0b0f0d; --felt-pen: #ffffff;
+  --tile: #fffdf7; --tile-rim: #8f8873; --tile-pencil: #4f5a66; --tile-given: #15191e; --tile-pen: #2443c4;
+  --mark: #15191e; --mark-ring: #fffdf7; --halo: #15191e; --board-hint: #ffcf3d;
   --display: "Bricolage Grotesque", "Avenir Next", "Segoe UI", system-ui, sans-serif;
   --body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
@@ -32,14 +35,22 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #111519; --panel: #181d22; --ink: #e6eaee; --muted: #94a1ae; --grid: #3a444f;
-    --cell: #1c2228; --tile: #2b3138; --tile-rim: #4b535c; --accent: #86a0ff; --accent-soft: #86a0ff26;
+    --cell: #1c2228; --accent: #86a0ff; --accent-soft: #86a0ff26;
+    --felt: #244333; --felt-line: #6d8f7a; --wall: #efe9da; --chain: #efe9da;
+    --felt-pencil: #c9dccf; --felt-given: #ffffff; --felt-pen: #a9c1ff;
+    --tile: #d9d2bf; --tile-rim: #8f8873; --tile-pencil: #46505a; --tile-given: #15191e; --tile-pen: #2443c4;
+    --mark: #15191e; --mark-ring: #efe9da; --halo: #0b0f0d; --board-hint: #ffcf3d;
     --hint: #f2bd3c; --warn: #ff6f62; --ok: #63c58f; color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
   --bg: #111519; --panel: #181d22; --ink: #e6eaee; --muted: #94a1ae; --grid: #3a444f;
-  --cell: #1c2228; --tile: #2b3138; --tile-rim: #4b535c; --accent: #86a0ff; --accent-soft: #86a0ff26;
-  --hint: #f2bd3c; --warn: #ff6f62; --ok: #63c58f; color-scheme: dark;
+  --cell: #1c2228; --accent: #86a0ff; --accent-soft: #86a0ff26;
+  --felt: #244333; --felt-line: #6d8f7a; --wall: #efe9da; --chain: #efe9da;
+    --felt-pencil: #c9dccf; --felt-given: #ffffff; --felt-pen: #a9c1ff;
+    --tile: #d9d2bf; --tile-rim: #8f8873; --tile-pencil: #46505a; --tile-given: #15191e; --tile-pen: #2443c4;
+    --mark: #15191e; --mark-ring: #efe9da; --halo: #0b0f0d; --board-hint: #ffcf3d;
+    --hint: #f2bd3c; --warn: #ff6f62; --ok: #63c58f; color-scheme: dark;
 }
 body { background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 15px; }
 .wrap { max-width: 1100px; margin: 0 auto; padding-block: 20px 40px;
@@ -110,7 +121,7 @@ dialog.textboard .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10
   font-size: 0.9rem; text-align: center; color: var(--muted); background: transparent; }
 .dom span { padding: 3px 0; }
 .dom span + span { border-left: 1.5px solid var(--grid); }
-.dom.used { background: var(--tile); border-color: var(--tile-rim); color: var(--ink); font-weight: 700; }
+.dom.used { background: var(--tile); border-color: var(--tile-rim); color: var(--tile-given); font-weight: 700; }
 .dom.used span + span { border-left-color: var(--tile-rim); }
 .dom.dupe { border-color: var(--warn); color: var(--warn); background: transparent; }
 .numtally { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px; }
@@ -153,7 +164,7 @@ kbd { font-family: var(--mono); font-size: 0.8em; border: 1px solid var(--grid);
       <details class="card" id="howto">
         <summary><h2>How to play</h2></summary>
         <p class="small" style="margin:0"><b>Numbers:</b> pick a cell, then tap a number. Pencil rules a number in or out; Pen sets it. Keys <kbd>0</kbd>–<kbd>6</kbd> and arrows work too (<kbd>Shift</kbd> swaps mode).</p>
-        <p class="small" style="margin:0"><b>Edges:</b> tap the line between two cells to cycle undecided → wall → link → tile → chain → undecided. Right-click or <kbd>Shift</kbd>-tap goes back.</p>
+        <p class="small" style="margin:0"><b>Edges:</b> tap the line between two cells to cycle undecided → chain → tile → link → wall → undecided: first say it is in the chain, then which kind of join. Right-click or <kbd>Shift</kbd>-tap goes back.</p>
         <div class="legend" id="legend"></div>
         <p class="small" style="margin:0" id="num-note"></p>
       </details>
@@ -201,7 +212,7 @@ kbd { font-family: var(--mono); font-size: 0.8em; border: 1px solid var(--grid);
 "use strict";
 // ---------- constants ----------
 const D = 1, L = 2, N = 4;                     // edge kinds: tile (domino), link, unused
-const MARKS = [D | L | N, L | N, L, D, D | L]; // undecided, wall, link, tile, chain
+const MARKS = [D | L | N, D | L, D, L, L | N]; // click order: undecided, chain, tile, link, wall
 const MARK_NAME = { 7: 'undecided', 6: 'wall', 2: 'link', 1: 'tile', 3: 'chain' };
 const PUZZLES = JSON.parse(document.getElementById('puzzles').textContent);
 const S = 64, PAD = 30;                         // cell size and label margin in SVG units
@@ -351,6 +362,48 @@ function makeEngine(G) {
         kind[e] = k; cand[u] = cu; cand[v] = cv; dom[e] = dm; changed = true;
       }
     }
+    // each cell: exactly two chain edges, one tile and one link
+    for (let c = 0; c < G.cells.length; c++) {
+      const chain = G.inc[c].filter(e => kind[e] & (D | L)); const sure = chain.filter(e => !(kind[e] & N));
+      if (chain.length < 2) throw new Contradiction(`${G.cn(c)} would be a dead end, with fewer than two ways in or out`);
+      if (sure.length > 2) throw new Contradiction(`${G.cn(c)} would have more than two chain edges`);
+      if (chain.length === 2) {
+        // name the neighbouring edges that a heavy line alone does not rule out: a link could cross a wall
+        const noLink = G.inc[c].filter(e => !(kind[e] & (D | L)) && !(cand[G.edges[e][0]] & cand[G.edges[e][1]]));
+        const why = noLink.length ? ` (${noLink.map(G.en).join(' and ')} cannot be ${noLink.length > 1 ? 'links' : 'a link'}: the numbers cannot match)` : '';
+        for (const e of chain) if (kind[e] & N) {
+          noteEdge(e, kind[e], kind[e] & ~N, `${G.cn(c)} has only two possible chain edges${why}, and needs a tile and a link`);
+          kind[e] &= ~N; changed = true; } }
+      else if (sure.length === 2) { for (const e of chain) if (!sure.includes(e)) {
+          noteEdge(e, kind[e], N, `${G.cn(c)} already has both its chain edges (${sure.map(G.en).join(' and ')})`);
+          kind[e] = N; changed = true; } }
+      for (const t of [D, L]) {
+        const word = t === D ? 'tile' : 'link';
+        const can = G.inc[c].filter(e => kind[e] & t); const fixed = can.filter(e => kind[e] === t);
+        if (!can.length) throw new Contradiction(`${G.cn(c)} would have no possible ${word} left`);
+        if (fixed.length > 1) throw new Contradiction(`${G.cn(c)} would have two ${word}s`);
+        if (fixed.length) { for (const e of can) if (e !== fixed[0]) {
+            noteEdge(e, kind[e], kind[e] & ~t, `${G.cn(c)} already has its ${word} (${G.en(fixed[0])})`);
+            kind[e] &= ~t; changed = true; } }
+        else if (can.length === 1) { noteEdge(can[0], kind[can[0]], t, `it is the only possible ${word} for ${G.cn(c)}`);
+          kind[can[0]] = t; changed = true; }
+      }
+    }
+    // tiles: each is used once; a tile with only one possible place goes there
+    const placed = {};
+    for (let e = 0; e < G.edges.length; e++) if (kind[e] === D && single(dom[e])) {
+      const i = lowbit(dom[e]); if (i in placed) { const [a, b] = G.dominoes[i]; throw new Contradiction(`[${a}:${b}] would be used twice`); } placed[i] = e; }
+    for (let i = 0; i < nd; i++) {
+      const m = 1 << i;
+      if (i in placed) { for (let e = 0; e < G.edges.length; e++) if (e !== placed[i] && dom[e] & m) { dom[e] &= ~m; changed = true; } continue; }
+      const where = []; for (let e = 0; e < G.edges.length; e++) if (kind[e] & D && dom[e] & m) where.push(e);
+      if (!where.length) { const [a, b] = G.dominoes[i]; throw new Contradiction(`[${a}:${b}] would have nowhere left to go`); }
+      if (where.length === 1) { const e = where[0];
+        if (kind[e] !== D || dom[e] !== m) { if (kind[e] !== D) { const [a, b] = G.dominoes[i];
+            noteEdge(e, kind[e], D, `it is the only place the tile [${a}:${b}] can go`); }
+          kind[e] = D; dom[e] = m; changed = true; } }
+    }
+    // numbers last, so tiles and links come first in a hint (they settle numbers faster)
     // support: a number needs a possible link partner and a possible tile partner, and at most one fixed twin outside its tile
     for (let c = 0; c < G.cells.length; c++) {
       const cc = cand[c]; let keep = 0; const reasons = {};
@@ -381,43 +434,6 @@ function makeEngine(G) {
         }
       }
       if (keep !== cc) { if (!keep) throw new Contradiction(`${G.cn(c)} would have no number left`); cand[c] = keep; changed = true; }
-    }
-    // each cell: exactly two chain edges, one tile and one link
-    for (let c = 0; c < G.cells.length; c++) {
-      const chain = G.inc[c].filter(e => kind[e] & (D | L)); const sure = chain.filter(e => !(kind[e] & N));
-      if (chain.length < 2) throw new Contradiction(`${G.cn(c)} would be a dead end, with fewer than two ways in or out`);
-      if (sure.length > 2) throw new Contradiction(`${G.cn(c)} would have more than two chain edges`);
-      if (chain.length === 2) { for (const e of chain) if (kind[e] & N) {
-          noteEdge(e, kind[e], kind[e] & ~N, `${G.cn(c)} has only two possible chain edges, and needs a tile and a link`);
-          kind[e] &= ~N; changed = true; } }
-      else if (sure.length === 2) { for (const e of chain) if (!sure.includes(e)) {
-          noteEdge(e, kind[e], N, `${G.cn(c)} already has both its chain edges (${sure.map(G.en).join(' and ')})`);
-          kind[e] = N; changed = true; } }
-      for (const t of [D, L]) {
-        const word = t === D ? 'tile' : 'link';
-        const can = G.inc[c].filter(e => kind[e] & t); const fixed = can.filter(e => kind[e] === t);
-        if (!can.length) throw new Contradiction(`${G.cn(c)} would have no possible ${word} left`);
-        if (fixed.length > 1) throw new Contradiction(`${G.cn(c)} would have two ${word}s`);
-        if (fixed.length) { for (const e of can) if (e !== fixed[0]) {
-            noteEdge(e, kind[e], kind[e] & ~t, `${G.cn(c)} already has its ${word} (${G.en(fixed[0])})`);
-            kind[e] &= ~t; changed = true; } }
-        else if (can.length === 1) { noteEdge(can[0], kind[can[0]], t, `it is the only possible ${word} for ${G.cn(c)}`);
-          kind[can[0]] = t; changed = true; }
-      }
-    }
-    // tiles: each is used once; a tile with only one possible place goes there
-    const placed = {};
-    for (let e = 0; e < G.edges.length; e++) if (kind[e] === D && single(dom[e])) {
-      const i = lowbit(dom[e]); if (i in placed) { const [a, b] = G.dominoes[i]; throw new Contradiction(`[${a}:${b}] would be used twice`); } placed[i] = e; }
-    for (let i = 0; i < nd; i++) {
-      const m = 1 << i;
-      if (i in placed) { for (let e = 0; e < G.edges.length; e++) if (e !== placed[i] && dom[e] & m) { dom[e] &= ~m; changed = true; } continue; }
-      const where = []; for (let e = 0; e < G.edges.length; e++) if (kind[e] & D && dom[e] & m) where.push(e);
-      if (!where.length) { const [a, b] = G.dominoes[i]; throw new Contradiction(`[${a}:${b}] would have nowhere left to go`); }
-      if (where.length === 1) { const e = where[0];
-        if (kind[e] !== D || dom[e] !== m) { if (kind[e] !== D) { const [a, b] = G.dominoes[i];
-            noteEdge(e, kind[e], D, `it is the only place the tile [${a}:${b}] can go`); }
-          kind[e] = D; dom[e] = m; changed = true; } }
     }
     return changed;
   }
@@ -654,24 +670,63 @@ function makeEngine(G) {
     }
   }
 
-  // The next visible step from the gentlest tier that gives one.
+  // The next visible step from the gentlest tier that gives one. A hint follows one line of
+  // reasoning: after the first visible change, a few more sweeps let that line run on to its
+  // conclusion; then only the notes connected to the first one (each mentions a cell an earlier
+  // one settled) are kept, and the returned state makes only the changes those notes explain.
+  const allCells = t => new Set(t.match(/\b[a-z]\d+\b/g) || []);
   function stepFrom(st, tiers) {
-    const log = [];
     for (const [name, f] of tiers) {
+      const before = copy(st), log = [];
+      let first = -1;
       for (let pass = 0; pass < 60; pass++) {
         notes = [];
-        const changed = f(st);
+        const changed = first < 0 ? f(st) : (tier1(st) || f(st));
         log.push(...notes);
-        const real = notes.filter(x => !x.wall);
-        if (real.length) {
-          const cs = new Set(); real.forEach(x => cellsIn(x.text).forEach(c => cs.add(c)));
-          let keep = log.filter(x => real.includes(x) || [...cellsIn(x.text)].some(c => cs.has(c)));
-          const decided = new Set(keep.filter(x => x.kind === 'tile' || x.kind === 'link').map(x => x.text.split(' is ')[0]));
-          keep = keep.filter(x => !((x.kind === 'chain' || x.wall) && decided.has(x.text.split(' is ')[0]))).slice(0, 10);
-          return { tier: name, notes: keep };
-        }
-        if (!changed) break;
+        if (first < 0 && notes.some(x => !x.wall)) first = pass;
+        if (!changed || (first >= 0 && pass - first >= 4)) break;
       }
+      if (first < 0) continue;
+      // follow the thread forward from the first visible change: a note joins it if it builds on
+      // the thread (mentions a cell the thread settled) and on nothing else from this sweep
+      // a note depends on an earlier one when its reason (after the colon) mentions a cell that one settled
+      const heads = log.map(x => cellsIn(x.text)), mentions = log.map(x => allCells(x.text.slice(x.text.indexOf(':') + 1)));
+      // start from a tile or link where the first sweep gives one: placing tiles settles numbers faster
+      const firstVisible = log.findIndex(x => !x.wall);
+      let seed = log.findIndex((x, i) => i >= firstVisible && x.edge !== undefined && (x.kind === 'tile' || x.kind === 'link'));
+      if (seed < 0) seed = firstVisible;
+      const inThread = new Set([seed]);
+      for (let i = seed + 1; i < log.length; i++) {
+        const deps = []; for (let j = 0; j < i; j++) if ([...heads[j]].some(c => mentions[i].has(c))) deps.push(j);
+        if (deps.some(j => inThread.has(j)) && deps.every(j => inThread.has(j) || j < seed)) { deps.forEach(j => inThread.add(j)); inThread.add(i); }
+      }
+      let keep = log.filter((_, i) => inThread.has(i));
+      const decided = new Set(keep.filter(x => x.kind === 'tile' || x.kind === 'link').map(x => x.text.split(' is ')[0]));
+      keep = keep.filter(x => !((x.kind === 'chain' || x.wall) && decided.has(x.text.split(' is ')[0]))).slice(0, 12);
+      // the state with just this thread's changes, replaying what each note says (not the
+      // final values, which may have gone further in notes that are not shown)
+      const out = copy(before);
+      for (const x of keep) {
+        const head = x.text.split(':')[0];
+        if (x.edge !== undefined) {
+          const e = x.edge, k = out[1][e];
+          const nk = { tile: D, link: L, chain: k & (D | L), wall: k & ~D }[x.kind];
+          out[1][e] = vis(st[1][e]) === x.kind ? st[1][e] : (nk || st[1][e]); out[2][e] = st[2][e];
+          continue;
+        }
+        const cs = [...cellsIn(head)].map(n => G.cells.findIndex((_, c) => G.cn(c) === n)).filter(c => c >= 0);
+        const m = /(?:\bis|\bare) (\d(?:\/\d)*)\b/.exec(head), not = /cannot be (\d(?:\/\d)*)\b/.exec(head);
+        const mask = t => t.split('/').reduce((a, d) => a | (1 << +d), 0);
+        for (const c of cs) {
+          if (not) out[0][c] &= ~mask(not[1]);
+          else if (m) out[0][c] &= mask(m[1]);
+          else out[0][c] = st[0][c];
+          if (!out[0][c]) out[0][c] = st[0][c];
+        }
+      }
+      const reasonOf = x => allCells(x.text.slice(x.text.indexOf(':') + 1));
+      const linear = keep.every((x, i) => i === 0 || keep.slice(0, i).some(y => [...cellsIn(y.text)].some(c => reasonOf(x).has(c))));
+      return { tier: name, notes: keep, state: out, linear };
     }
     return null;
   }
@@ -692,8 +747,9 @@ function makeEngine(G) {
 
   function trace(st) {
     for (const deep of [false, true]) {
-      let best = null, tried = 0;
+      let best = null, tried = 0; const t0 = Date.now();
       for (const o of options(st)) {
+        if (deep && Date.now() - t0 > (best ? 800 : 3000)) break;   // keep the slow pass responsive
         const r = traceOne(st, o, deep);
         if (r) { tried++; if (!best || r.steps.length + r.skipped < best.steps.length + best.skipped) best = r; if (tried >= (deep ? 3 : 8) || best.steps.length <= 3) break; }
       }
@@ -742,7 +798,7 @@ function makeEngine(G) {
     const st = copy(st0); domWhy = new Map();
     try {
       const step = stepFrom(st, [['basics', tier1], ['counting', counting], ['loop rule', loopRule], ['snake rules', snakeRules], ['digit shapes', digitShapes]]);
-      if (step) return { type: 'step', tier: step.tier, notes: step.notes, state: st };
+      if (step) return { type: 'step', tier: step.tier, notes: step.notes, state: step.state, linear: step.linear };
       if (solvedState(st)) return { type: 'none', state: st };
       const tr = trace(st);
       if (tr) return { type: 'trace', trace: tr, state: tr.state };
@@ -855,12 +911,12 @@ function renderBoard() {
   for (let x = 0; x < P.w; x++) el('text', { x: x * S + S / 2, y: -10, 'text-anchor': 'middle', 'font-family': 'JetBrains Mono, monospace', 'font-size': 14, fill: col('--muted') }, svg).textContent = String.fromCharCode(97 + x);
   for (let y = 0; y < P.h; y++) el('text', { x: -12, y: y * S + S / 2 + 5, 'text-anchor': 'middle', 'font-family': 'JetBrains Mono, monospace', 'font-size': 14, fill: col('--muted') }, svg).textContent = y + 1;
 
-  el('rect', { x: 0, y: 0, width: W, height: H, fill: col('--cell') }, svg);
+  el('rect', { x: 0, y: 0, width: W, height: H, fill: col('--felt') }, svg);
   // faint grid
   for (let e = 0; e < G.edges.length; e++) {
     const [u, v] = G.edges[e]; const [x1, y1] = G.cells[u], [x2, y2] = G.cells[v];
     const line = x1 === x2 ? [x1 * S, y2 * S, (x1 + 1) * S, y2 * S] : [x2 * S, y1 * S, x2 * S, (y1 + 1) * S];
-    if (kind[e] === (D | L | N)) el('line', { x1: line[0], y1: line[1], x2: line[2], y2: line[3], stroke: col('--grid'), 'stroke-width': 1.5, 'stroke-dasharray': '3 5' }, svg);
+    if (kind[e] === (D | L | N)) el('line', { x1: line[0], y1: line[1], x2: line[2], y2: line[3], stroke: col('--felt-line'), 'stroke-width': 1.5, 'stroke-dasharray': '3 5' }, svg);
   }
   // dominoes: tile edges become ivory tiles
   for (const e of tileEdges()) {
@@ -874,27 +930,35 @@ function renderBoard() {
   // highlights (hint / check)
   const hl = new Set(highlight ? highlight.cells : []), hle = new Set(highlight ? highlight.edges : []);
   const bad = new Set(checkErrors ? checkErrors.cells : []), bade = new Set(checkErrors ? checkErrors.edges : []);
+  // rings get a dark halo underneath so they read on felt and on ivory alike; warnings are dashed
+  const ring = (c, inset, colour, extra = {}) => { const [x, y] = G.cells[c];
+    const box = { x: x * S + inset, y: y * S + inset, width: S - 2 * inset, height: S - 2 * inset, rx: 8, fill: 'none' };
+    el('rect', { ...box, stroke: col('--halo'), 'stroke-width': 6, ...(extra.class ? { class: extra.class } : {}) }, svg);
+    el('rect', { ...box, stroke: colour, 'stroke-width': 3, ...extra }, svg); };
   for (let c = 0; c < G.cells.length; c++) {
-    const [x, y] = G.cells[c];
-    if (hl.has(c)) el('rect', { x: x * S + 2, y: y * S + 2, width: S - 4, height: S - 4, rx: 8, fill: 'none', stroke: col('--hint'), 'stroke-width': 3, class: 'flash' }, svg);
-    if (bad.has(c) || probs.cells.has(c)) el('rect', { x: x * S + 3, y: y * S + 3, width: S - 6, height: S - 6, rx: 8, fill: 'none', stroke: col('--warn'), 'stroke-width': 3 }, svg);
-    if (selected === c) el('rect', { x: x * S + 1.5, y: y * S + 1.5, width: S - 3, height: S - 3, rx: 8, fill: col('--accent-soft'), stroke: col('--accent'), 'stroke-width': 2.5 }, svg);
+    if (hl.has(c)) ring(c, 3, col('--board-hint'), { class: 'flash' });
+    if (bad.has(c) || probs.cells.has(c)) ring(c, 4, col('--warn'), { 'stroke-dasharray': '7 4' });
+    if (selected === c) { const [x, y] = G.cells[c];
+      el('rect', { x: x * S + 1.5, y: y * S + 1.5, width: S - 3, height: S - 3, rx: 8, fill: col('--accent-soft'), stroke: 'none' }, svg);
+      ring(c, 2.5, col('--mark-ring')); }
   }
   // numbers
   const slots = P.n + 1, perRow = slots <= 3 ? slots : Math.ceil(slots / 2);
+  const onTile = new Set(); for (const e of tileEdges()) G.edges[e].forEach(c => onTile.add(c));
   for (let c = 0; c < G.cells.length; c++) {
+    const surface = onTile.has(c) ? '--tile' : '--felt';
     const [x, y] = G.cells[c]; const m = cand[c];
     if (single(m)) {
       const isGiven = given.cells.has(c);
       el('text', { x: x * S + S / 2, y: y * S + S / 2 + 11, 'text-anchor': 'middle', 'font-family': 'Bricolage Grotesque, system-ui, sans-serif',
-        'font-weight': isGiven ? 800 : 600, 'font-size': 32, fill: isGiven ? col('--ink') : col('--accent') }, svg).textContent = lowbit(m);
+        'font-weight': isGiven ? 800 : 600, 'font-size': 32, fill: col(surface + (isGiven ? '-given' : '-pen')) }, svg).textContent = lowbit(m);
     } else {
       for (let d = 0; d < slots; d++) {
         if (!((m >> d) & 1)) continue;
         const r = Math.floor(d / perRow), k = d % perRow, rows = Math.ceil(slots / perRow);
         const inRow = r === rows - 1 ? slots - perRow * (rows - 1) : perRow;
         const cx = x * S + S / 2 + (k - (inRow - 1) / 2) * 14, cy = y * S + S / 2 + (r - (rows - 1) / 2) * 17 + 5;
-        el('text', { x: cx, y: cy, 'text-anchor': 'middle', 'font-family': 'JetBrains Mono, monospace', 'font-size': 13, fill: col('--muted') }, svg).textContent = d;
+        el('text', { x: cx, y: cy, 'text-anchor': 'middle', 'font-family': 'JetBrains Mono, monospace', 'font-size': 13, 'font-weight': 500, fill: col(surface + '-pencil') }, svg).textContent = d;
       }
     }
   }
@@ -906,14 +970,15 @@ function renderBoard() {
     const lx2 = vertical ? x2 * S : (x1 + 1) * S, ly2 = vertical ? (y1 + 1) * S : y2 * S;
     const mx = (lx1 + lx2) / 2, my = (ly1 + ly2) / 2, k = kind[e];
     const warn = probs.edges.has(e) || bade.has(e), hint = hle.has(e);
-    const stroke = warn ? col('--warn') : hint ? col('--hint') : col('--ink');
+    const stroke = warn ? col('--warn') : hint ? col('--board-hint') : col('--wall');
     if (!(k & D) && k !== 0) el('line', { x1: lx1, y1: ly1, x2: lx2, y2: ly2, stroke, 'stroke-width': 4.5, 'stroke-linecap': 'round' }, svg);
-    if (k === L) { el('circle', { cx: mx, cy: my, r: 7, fill: warn ? col('--warn') : col('--accent'), stroke: col('--cell'), 'stroke-width': 2.5 }, svg); }
+    if (k === L) { el('circle', { cx: mx, cy: my, r: 7, fill: warn ? col('--warn') : col('--mark'), stroke: col('--mark-ring'), 'stroke-width': 2.5 }, svg); }
     if (k === (D | L)) {
-      el('line', { x1: lx1, y1: ly1, x2: lx2, y2: ly2, stroke: hint ? col('--hint') : col('--accent'), 'stroke-width': 2, 'stroke-dasharray': '2 6', 'stroke-linecap': 'round' }, svg);
-      el('circle', { cx: mx, cy: my, r: 6, fill: col('--cell'), stroke: col('--accent'), 'stroke-width': 2 }, svg);
+      el('line', { x1: lx1, y1: ly1, x2: lx2, y2: ly2, stroke: hint ? col('--board-hint') : col('--chain'), 'stroke-width': 2.5, 'stroke-dasharray': '2 6', 'stroke-linecap': 'round' }, svg);
+      el('circle', { cx: mx, cy: my, r: 6, fill: col('--mark-ring'), stroke: col('--mark'), 'stroke-width': 2.5 }, svg);
     }
-    if (hint && (k & D) && k !== (D | L)) el('line', { x1: lx1, y1: ly1, x2: lx2, y2: ly2, stroke: col('--hint'), 'stroke-width': 3, 'stroke-dasharray': '6 5' }, svg);
+    if (hint && (k & D) && k !== (D | L)) { el('line', { x1: lx1, y1: ly1, x2: lx2, y2: ly2, stroke: col('--halo'), 'stroke-width': 5 }, svg);
+      el('line', { x1: lx1, y1: ly1, x2: lx2, y2: ly2, stroke: col('--board-hint'), 'stroke-width': 3, 'stroke-dasharray': '6 5' }, svg); }
     const hit = el('rect', vertical ? { x: lx1 - 11, y: ly1 + 10, width: 22, height: S - 20 } : { x: lx1 + 10, y: ly1 - 11, width: S - 20, height: 22 }, svg);
     hit.setAttribute('fill', 'transparent'); hit.style.cursor = 'pointer';
     hit.addEventListener('click', ev => { ev.stopPropagation(); cycleEdge(e, ev.shiftKey ? -1 : 1); });
@@ -1054,17 +1119,18 @@ function renderKeys() {
 }
 
 function renderLegend() {
-  const items = [['undecided', 'dash'], ['wall: two different tiles', 'wall'], ['link: equal numbers, a join in the chain', 'link'],
-                 ['tile: two halves of one domino', 'tile'], ['chain: tile or link, not yet known', 'chain']];
+  const items = [['undecided', 'dash'], ['chain: tile or link, not yet known', 'chain'], ['tile: two halves of one domino', 'tile'],
+                 ['link: equal numbers, a join in the chain', 'link'], ['wall: two different tiles', 'wall']];
   const lg = document.getElementById('legend'); lg.innerHTML = '';
   for (const [label, kindName] of items) {
     const s = document.createElementNS(svgNS, 'svg'); s.setAttribute('viewBox', '0 0 34 16');
-    const line = a => el('line', Object.assign({ x1: 3, y1: 8, x2: 31, y2: 8, stroke: 'currentColor', 'stroke-linecap': 'round' }, a), s);
-    if (kindName === 'dash') line({ 'stroke-width': 1.5, 'stroke-dasharray': '3 4', opacity: 0.6 });
+    el('rect', { x: 0, y: 0, width: 34, height: 16, rx: 3, fill: 'var(--felt)' }, s);   // drawn on felt, as on the board
+    const line = a => el('line', Object.assign({ x1: 3, y1: 8, x2: 31, y2: 8, stroke: 'var(--wall)', 'stroke-linecap': 'round' }, a), s);
+    if (kindName === 'dash') line({ 'stroke-width': 1.5, 'stroke-dasharray': '3 4', stroke: 'var(--felt-line)' });
     if (kindName === 'wall') line({ 'stroke-width': 4 });
-    if (kindName === 'link') { line({ 'stroke-width': 4 }); el('circle', { cx: 17, cy: 8, r: 5, fill: 'var(--accent)' }, s); }
+    if (kindName === 'link') { line({ 'stroke-width': 4 }); el('circle', { cx: 17, cy: 8, r: 5, fill: 'var(--mark)', stroke: 'var(--mark-ring)', 'stroke-width': 2 }, s); }
     if (kindName === 'tile') el('rect', { x: 2, y: 2, width: 30, height: 12, rx: 4, fill: 'var(--tile)', stroke: 'var(--tile-rim)' }, s);
-    if (kindName === 'chain') { line({ 'stroke-width': 2, 'stroke-dasharray': '2 5', stroke: 'var(--accent)' }); el('circle', { cx: 17, cy: 8, r: 4.5, fill: 'var(--cell)', stroke: 'var(--accent)', 'stroke-width': 2 }, s); }
+    if (kindName === 'chain') { line({ 'stroke-width': 2.5, 'stroke-dasharray': '2 5', stroke: 'var(--chain)' }); el('circle', { cx: 17, cy: 8, r: 4.5, fill: 'var(--mark-ring)', stroke: 'var(--mark)', 'stroke-width': 2 }, s); }
     const lab = document.createElement('span'); lab.textContent = label;
     lg.appendChild(s); lg.appendChild(lab);
   }
@@ -1126,7 +1192,7 @@ function doHint() {
     highlight = { cells: [...cells], edges: [...edges] };
     pendingHint = { cand: r.state[0].slice(), kind: r.state[1].map(toMark) };
     const tierNote = { basics: '', counting: ' (counting)', 'loop rule': ' (loop rule)', 'snake rules': ' (snake rules)', 'digit shapes': ' (digit shapes)' }[r.tier] || '';
-    setHintOut(`<b>Next steps${tierNote}</b>, each following from the ones before:<ol class="hint-list">` + r.notes.map(x => `<li>${fmt(x.text)}</li>`).join('') + '</ol>');
+    setHintOut(`<b>Next steps${tierNote}</b>${r.linear ? ', each following from the ones before' : ''}:<ol class="hint-list">` + r.notes.map(x => `<li>${fmt(x.text)}</li>`).join('') + '</ol>');
     document.getElementById('apply').disabled = false;
   } else if (r.type === 'trace') {
     const tr = r.trace, o = tr.option;
