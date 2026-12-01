@@ -74,9 +74,7 @@ def main():
     print(f'embedded {len(data)} puzzles into {os.path.relpath(PAGE, ROOT)}')
 
     # The puzzle bank (daily puzzle and field): puzzles/bank/bank-<size>.jsonl -> bank.json beside the page
-    # Puzzles the page's hint engine cannot finish (its what-ifs are shallower than rate.py's);
-    # kept in the jsonl bank, left off the page.
-    HINT_STALLS = {40069, 40039, 40270}
+    HINT_STALLS = set()  # seeds the page's hints cannot finish: kept in the jsonl bank, left off the page
     bank = {}
     for size in (4, 6):
         src = os.path.join(ROOT, 'puzzles', 'bank', f'bank-{size}.jsonl')

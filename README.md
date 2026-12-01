@@ -23,7 +23,9 @@ chain), a tile, or "in the chain, type not yet known". Pencil or pen numbers
 into cells. The tally shows which tiles and numbers are accounted for and flags
 any tile used twice. **Hint** explains the next step the way a person would
 reason it, from corner rules up to worked what-ifs; **Check** compares your
-marks with the solution.
+marks with the solution. The puzzle's ID shows above the board, and **Board as text**
+copies the current board in the text format `rate.py` reads (or loads a pasted
+one), for sharing a position.
 
 The site starts with four small 2-set tutorials, then a ladder of 4-set puzzles
 from gentle to hard, then the original 6-set puzzle. A daily 4-set and 6-set puzzle rises in

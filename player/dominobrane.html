@@ -90,6 +90,14 @@ button[disabled] { opacity: 0.45; cursor: default; }
 .seg button[aria-pressed="true"] { background: var(--accent); color: var(--bg); }
 .keys { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
 .keys button { font-family: var(--mono); font-size: 1.05rem; padding: 8px 0; }
+.ident { font-family: var(--mono); font-size: 0.78rem; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.ident code { font-family: var(--mono); color: var(--ink); user-select: all; }
+dialog.textboard { background: var(--panel); color: var(--ink); border: 1px solid var(--grid); border-radius: 12px; padding: 14px;
+  width: min(640px, calc(100vw - 32px)); box-sizing: border-box; }
+dialog.textboard::backdrop { background: #0008; }
+dialog.textboard textarea { width: 100%; box-sizing: border-box; min-height: 20em; font-family: var(--mono); font-size: 12px; line-height: 1.25;
+  background: var(--cell); color: var(--ink); border: 1px solid var(--grid); border-radius: 8px; padding: 8px; white-space: pre; overflow: auto; tab-size: 8; }
+dialog.textboard .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; align-items: center; }
 .small { font-size: 0.82rem; color: var(--muted); line-height: 1.45; }
 .tally { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: 6px; }
 .dom { display: grid; grid-template-columns: 1fr 1fr; border: 1.5px solid var(--grid); border-radius: 6px; font-family: var(--mono);
@@ -126,6 +134,7 @@ kbd { font-family: var(--mono); font-size: 0.8em; border: 1px solid var(--grid);
 
   <main>
     <section class="board-wrap">
+      <div class="ident" id="ident"></div>
       <svg id="board" role="application" aria-label="Puzzle board"></svg>
       <div class="status" id="status" aria-live="polite"></div>
       <div class="card tally-card">
@@ -160,11 +169,23 @@ kbd { font-family: var(--mono); font-size: 0.8em; border: 1px solid var(--grid);
         <div class="row">
           <button id="undo">Undo</button>
           <button id="restart">Restart</button>
+          <button id="as-text" title="Copy the board as text, or paste one in">Board as text</button>
         </div>
       </div>
       <div id="hint-out" class="hint-box small" aria-live="polite" tabindex="0">Stuck? <b>Hint</b> explains the next step the way a person would reason it.</div>
     </aside>
   </main>
+  <dialog class="textboard" id="textboard" aria-labelledby="tb-title">
+    <h2 id="tb-title" style="margin:0 0 6px;font-family:var(--display);font-size:1.02rem">Board as text</h2>
+    <p class="small" style="margin:0 0 8px">The current board in the shared text format, headed by the puzzle's ID. Copy it to share; or paste a board here (with or without the ID line) and load it.</p>
+    <textarea id="tb-text" spellcheck="false" aria-label="Board text"></textarea>
+    <div class="row">
+      <button id="tb-copy" class="primary">Copy</button>
+      <button id="tb-load">Load pasted board</button>
+      <button id="tb-close">Close</button>
+      <span class="small" id="tb-msg" aria-live="polite"></span>
+    </div>
+  </dialog>
 </div>
 
 <script id="puzzles" type="application/json">[{"id":"2-DominoBrane-T1","group":"Tutorial \u00b7 2-set","name":"T1","n":2,"w":3,"h":4,"clues":[[1,2,null],[null,null,null],[null,1,2],[null,null,null]],"sol":[[1,2,2],[1,1,2],[0,1,2],[0,0,0]],"tiles":[[0,0,1,0],[2,0,2,1],[0,1,1,1],[0,2,1,2],[2,2,2,3],[0,3,1,3]],"edges":[]},{"id":"2-DominoBrane-T2","group":"Tutorial \u00b7 2-set","name":"T2","n":2,"w":3,"h":4,"clues":[[null,1,0],[1,null,null],[null,null,null],[null,null,null]],"sol":[[1,1,0],[1,0,0],[1,0,2],[2,2,2]],"tiles":[[0,0,0,1],[1,0,2,0],[1,1,2,1],[0,2,0,3],[1,2,2,2],[1,3,2,3]],"edges":[]},{"id":"2-DominoBrane-T3","group":"Tutorial \u00b7 2-set","name":"T3","n":2,"w":3,"h":4,"clues":[[null,null,1],[null,null,2],[null,null,2],[null,null,null]],"sol":[[1,1,1],[1,0,2],[0,0,2],[0,2,2]],"tiles":[[0,0,1,0],[2,0,2,1],[0,1,1,1],[0,2,1,2],[2,2,2,3],[0,3,1,3]],"edges":[]},{"id":"2-DominoBrane-T4","group":"Tutorial \u00b7 2-set","name":"T4","n":2,"w":3,"h":4,"clues":[[null,null,null],[2,null,null],[0,null,null],[null,0,null]],"sol":[[2,1,1],[2,2,1],[0,2,1],[0,0,0]],"tiles":[[0,0,1,0],[2,0,2,1],[0,1,1,1],[0,2,1,2],[2,2,2,3],[0,3,1,3]],"edges":[]},{"id":"4-DominoBrane-L0","group":"Ladder \u00b7 4-set","name":"L0","n":4,"w":5,"h":6,"clues":[[2,null,null,null,3],[null,null,4,null,null],[null,3,1,null,1],[null,null,4,4,0],[null,null,null,null,null],[null,null,1,null,null]],"sol":[[2,4,4,3,3],[2,3,4,4,1],[3,3,1,1,1],[3,0,4,4,0],[0,0,2,2,0],[0,1,1,2,2]],"tiles":[[0,0,1,0],[2,0,2,1],[3,0,3,1],[4,0,4,1],[0,1,1,1],[0,2,1,2],[2,2,2,3],[3,2,4,2],[0,3,1,3],[3,3,4,3],[0,4,1,4],[2,4,2,5],[3,4,3,5],[4,4,4,5],[0,5,1,5]],"edges":[]},{"id":"4-DominoBrane-L1","group":"Ladder \u00b7 4-set","name":"L1","n":4,"w":5,"h":6,"clues":[[null,3,0,null,null],[4,null,2,null,null],[null,null,null,null,4],[null,null,3,null,null],[1,0,0,null,null],[2,null,null,0,null]],"sol":[[3,3,0,0,4],[4,2,2,2,4],[4,2,3,3,4],[1,3,3,1,4],[1,0,0,1,1],[2,2,0,0,1]],"tiles":[[0,0,0,1],[1,0,2,0],[3,0,4,0],[1,1,2,1],[3,1,3,2],[4,1,4,2],[0,2,1,2],[2,2,2,3],[0,3,1,3],[3,3,4,3],[0,4,0,5],[1,4,1,5],[2,4,2,5],[3,4,4,4],[3,5,4,5]],"edges":[]},{"id":"4-DominoBrane-L2","group":"Ladder \u00b7 4-set","name":"L2","n":4,"w":5,"h":6,"clues":[[null,3,0,null,null],[null,null,2,null,null],[null,null,null,3,4],[null,null,3,null,null],[1,null,0,1,1],[2,null,0,null,null]],"sol":[[3,3,0,0,4],[4,2,2,2,4],[4,2,3,3,4],[1,3,3,1,4],[1,0,0,1,1],[2,2,0,0,1]],"tiles":[[0,0,0,1],[1,0,2,0],[3,0,4,0],[1,1,2,1],[3,1,3,2],[4,1,4,2],[0,2,1,2],[2,2,2,3],[0,3,1,3],[3,3,4,3],[0,4,0,5],[1,4,1,5],[2,4,2,5],[3,4,4,4],[3,5,4,5]],"edges":[]},{"id":"4-DominoBrane-L3","group":"Ladder \u00b7 4-set","name":"L3","n":4,"w":5,"h":6,"clues":[[null,null,null,1,3],[null,null,1,null,null],[2,0,null,null,null],[4,3,null,1,null],[null,null,null,3,null],[null,null,null,null,null]],"sol":[[2,2,1,1,3],[2,1,1,4,3],[2,0,0,4,4],[4,3,1,1,4],[4,3,3,3,2],[0,0,0,0,2]],"tiles":[[0,0,0,1],[1,0,1,1],[2,0,2,1],[3,0,4,0],[3,1,4,1],[0,2,0,3],[1,2,1,3],[2,2,2,3],[3,2,4,2],[3,3,4,3],[0,4,0,5],[1,4,2,4],[3,4,4,4],[1,5,2,5],[3,5,4,5]],"edges":[]},{"id":"4-DominoBrane-L4","group":"Ladder \u00b7 4-set","name":"L4","n":4,"w":5,"h":6,"clues":[[null,null,4,3,null],[null,null,null,null,null],[null,4,null,null,3],[1,2,4,null,0],[null,null,null,null,null],[0,null,3,null,null]],"sol":[[1,4,4,3,3],[1,2,2,2,3],[1,4,4,2,3],[1,2,4,4,0],[0,2,1,1,0],[0,3,3,0,0]],"tiles":[[0,0,1,0],[2,0,3,0],[4,0,4,1],[0,1,0,2],[1,1,1,2],[2,1,3,1],[2,2,2,3],[3,2,4,2],[0,3,1,3],[3,3,4,3],[0,4,1,4],[2,4,2,5],[3,4,3,5],[4,4,4,5],[0,5,1,5]],"edges":[]},{"id":"4-DominoBrane-L5","group":"Ladder \u00b7 4-set","name":"L5","n":4,"w":5,"h":6,"clues":[[null,0,null,null,null],[2,3,null,null,null],[3,null,null,null,null],[4,null,null,0,null],[null,3,null,null,null],[1,1,null,null,null]],"sol":[[2,0,0,4,4],[2,3,3,1,4],[3,3,0,1,4],[4,4,0,0,2],[1,3,3,0,2],[1,1,1,2,2]],"tiles":[[0,0,1,0],[2,0,3,0],[4,0,4,1],[0,1,0,2],[1,1,1,2],[2,1,3,1],[2,2,3,2],[4,2,4,3],[0,3,0,4],[1,3,1,4],[2,3,3,3],[2,4,3,4],[4,4,4,5],[0,5,1,5],[2,5,3,5]],"edges":[]},{"id":"4-DominoBrane-L6","group":"Ladder \u00b7 4-set","name":"L6","n":4,"w":5,"h":6,"clues":[[null,4,0,null,null],[null,null,null,null,null],[null,2,null,null,null],[0,2,null,4,null],[3,null,null,null,null],[null,null,3,null,null]],"sol":[[1,4,0,0,0],[1,4,0,2,2],[0,2,4,1,1],[0,2,4,4,1],[3,2,3,4,1],[3,2,3,3,3]],"tiles":[[0,0,1,0],[2,0,3,0],[4,0,4,1],[0,1,0,2],[1,1,2,1],[3,1,3,2],[1,2,2,2],[4,2,4,3],[0,3,0,4],[1,3,1,4],[2,3,3,3],[2,4,3,4],[4,4,4,5],[0,5,1,5],[2,5,3,5]],"edges":[]},{"id":"4-DominoBrane-L7","group":"Ladder \u00b7 4-set","name":"L7","n":4,"w":5,"h":6,"clues":[[3,null,null,null,4],[null,null,2,1,null],[null,4,2,null,4],[null,0,null,null,null],[3,null,1,1,null],[null,null,null,null,null]],"sol":[[3,3,3,4,4],[3,4,2,1,4],[2,4,2,1,4],[2,0,2,2,0],[3,0,1,1,0],[3,1,1,0,0]],"tiles":[[0,0,1,0],[2,0,2,1],[3,0,3,1],[4,0,4,1],[0,1,1,1],[0,2,1,2],[2,2,2,3],[3,2,3,3],[4,2,4,3],[0,3,1,3],[0,4,1,4],[2,4,2,5],[3,4,3,5],[4,4,4,5],[0,5,1,5]],"edges":[]},{"id":"6-DominoBrane-001","group":"Classic \u00b7 6-set","name":"#1","n":6,"w":7,"h":8,"clues":[[0,null,null,0,null,null,0],[null,1,null,1,null,1,null],[3,null,2,2,2,null,4],[null,6,null,3,null,3,null],[3,null,4,3,4,null,5],[null,5,null,2,null,5,null],[6,null,4,1,1,null,6],[null,6,null,0,null,2,null]],"sol":[[0,1,5,0,0,0,0],[0,1,5,1,1,1,4],[3,2,2,2,2,1,4],[3,6,6,3,4,3,5],[3,4,4,3,4,3,5],[3,5,4,2,2,5,5],[6,5,4,1,1,6,6],[6,6,6,0,0,2,2]],"tiles":[[0,0,1,0],[2,0,3,0],[4,0,5,0],[6,0,6,1],[0,1,0,2],[1,1,1,2],[2,1,3,1],[4,1,5,1],[2,2,3,2],[4,2,4,3],[5,2,5,3],[6,2,6,3],[0,3,0,4],[1,3,1,4],[2,3,3,3],[2,4,2,5],[3,4,3,5],[4,4,5,4],[6,4,6,5],[0,5,1,5],[4,5,5,5],[0,6,1,6],[2,6,3,6],[4,6,5,6],[6,6,6,7],[0,7,1,7],[2,7,3,7],[4,7,5,7]],"edges":[]}]</script>
@@ -528,16 +549,99 @@ function makeEngine(G) {
     return changed;
   }
 
+  // Snake rules: no dead ends (a closed chain that goes into part of the board must come back
+  // out, so it crosses every cut at least twice) and chessboard balance (every tile covers one
+  // square of each colour).
+  function components(on) {
+    const parent = G.cells.map((_, i) => i);
+    const find = a => { while (parent[a] !== a) { parent[a] = parent[parent[a]]; a = parent[a]; } return a; };
+    G.edges.forEach(([u, v], e) => { if (on(e)) parent[find(u)] = find(v); });
+    const groups = new Map();
+    G.cells.forEach((_, c) => { const r = find(c); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(c); });
+    return [...groups.values()].sort((a, b) => a.length - b.length);
+  }
+  const side = cs => cs.length === 1 ? G.cn(cs[0]) : 'the cells ' +
+    (cs.length <= 8 ? cs.map(G.cn).join(', ') : cs.slice(0, 6).map(G.cn).join(', ') + ` and ${cs.length - 6} more`);
+  // Bridges of the graph of edges with on[e]; null if that graph is disconnected.
+  function bridges(on) {
+    const n = G.cells.length, disc = new Array(n).fill(-1), low = new Array(n).fill(0), out = [];
+    let timer = 1; disc[0] = 0;
+    const stack = [[0, -1, 0]];
+    while (stack.length) {
+      const top = stack[stack.length - 1], node = top[0], pe = top[1]; let advanced = false;
+      while (top[2] < G.inc[node].length) {
+        const e = G.inc[node][top[2]++]; if (e === pe || !on[e]) continue;
+        const [a, b] = G.edges[e]; const nxt = a === node ? b : a;
+        if (disc[nxt] === -1) { disc[nxt] = low[nxt] = timer++; stack.push([nxt, e, 0]); advanced = true; break; }
+        low[node] = Math.min(low[node], disc[nxt]);
+      }
+      if (!advanced) {
+        stack.pop();
+        if (stack.length) { const p = stack[stack.length - 1][0]; low[p] = Math.min(low[p], low[node]); if (low[node] > disc[p]) out.push(pe); }
+      }
+    }
+    return timer < n ? null : out;
+  }
+  function deadEnds(st) {
+    ST = st; const kind = st[1];
+    const on = kind.map(k => !!(k & (D | L)));
+    let br = bridges(on);
+    if (br === null) throw new Contradiction(`${side(components(e => on[e])[0])} would be cut off from the rest of the chain`);
+    if (br.length) { const e = br[0];
+      throw new Contradiction(`the chain could reach ${side(components(f => on[f] && f !== e)[0])} only through ${G.en(e)}, and could never get back out`); }
+    for (let e = 0; e < kind.length; e++) {
+      const k = kind[e]; if (!(k & (D | L)) || !(k & N)) continue;
+      on[e] = false; br = bridges(on); on[e] = true;
+      if (br === null) throw new Contradiction(`the board would fall apart without ${G.en(e)}`);
+      if (!br.length) continue;
+      for (const f of br) {
+        const part = components(x => on[x] && x !== e && x !== f)[0];
+        const msg = part.length === 1
+          ? `${G.cn(part[0])} has only two possible chain edges left (${G.en(e)} and ${G.en(f)}), and needs two`
+          : `${G.en(e)} and ${G.en(f)} are the only ways into ${side(part)}, and the chain must go in and come back out`;
+        for (const x of [e, f]) if (kind[x] & N) {
+          const nw = kind[x] & ~N;
+          noteEdge(x, kind[x], nw, msg);
+          kind[x] = nw; if (!nw) throw new Contradiction(`${G.en(x)} must be in the chain, but cannot be`);
+        }
+      }
+      return true;
+    }
+    return false;
+  }
+  function tileBalance(st) {
+    ST = st; const kind = st[1];
+    const dark = c => (G.cells[c][0] + G.cells[c][1]) % 2 === 0;
+    const unbalanced = skip => components(e => e !== skip && !!(kind[e] & D))
+      .find(g => g.filter(dark).length * 2 !== g.length) || null;
+    const why = g => { if (g.length === 1) return `${G.cn(g[0])} would have no tile partner`;
+      const a = g.filter(dark).length;
+      return `${side(g)} could only be covered by tiles among themselves, but have ${Math.max(a, g.length - a)} squares of one chessboard colour and ${Math.min(a, g.length - a)} of the other, and every tile covers one of each`; };
+    const g0 = unbalanced(-1);
+    if (g0) throw new Contradiction(why(g0));
+    for (let e = 0; e < kind.length; e++) {
+      const k = kind[e]; if (!(k & D) || k === D) continue;
+      const g = unbalanced(e); if (!g) continue;
+      if (notes) notes.push({ text: `${G.en(e)} is a tile: without it, ${why(g)}`, edge: e, wall: false, kind: 'tile' });
+      kind[e] = D; return true;
+    }
+    return false;
+  }
+  const snakeRules = st => deadEnds(st) || tileBalance(st);
+
   const cellsIn = t => new Set((t.split(':')[0].match(/\b[a-z]\d+\b/g) || []));
   const copy = st => [st[0].slice(), st[1].slice(), st[2].slice()];
   const solvedState = st => st[0].every(single) && st[1].every(single);
 
   // Run tiers to a fixpoint (used inside traces). Records notes if `notes` is a list.
-  function fixAll(st) {
+  // `deep` adds digit shapes: slower, used only when the quicker what-ifs find nothing.
+  function fixAll(st, deep = false) {
     for (let guard = 0; guard < 400; guard++) {
       if (tier1(st)) continue;
       if (counting(st)) continue;
       if (loopRule(st)) continue;
+      if (snakeRules(st)) continue;
+      if (deep && digitShapes(st)) continue;
       return;
     }
   }
@@ -579,20 +683,23 @@ function makeEngine(G) {
   const describe = o => o.what === 'cell' ? `${G.cn(o.i)} is ${lowbit(o.m)}` : `${G.en(o.i)} is a ${({ 1: 'tile', 2: 'link', 4: 'plain wall (not joined)' })[o.m]}`;
 
   function trace(st) {
-    let best = null, tried = 0;
-    for (const o of options(st)) {
-      const r = traceOne(st, o);
-      if (r) { tried++; if (!best || r.steps.length + r.skipped < best.steps.length + best.skipped) best = r; if (tried >= 8 || best.steps.length <= 3) break; }
+    for (const deep of [false, true]) {
+      let best = null, tried = 0;
+      for (const o of options(st)) {
+        const r = traceOne(st, o, deep);
+        if (r) { tried++; if (!best || r.steps.length + r.skipped < best.steps.length + best.skipped) best = r; if (tried >= (deep ? 3 : 8) || best.steps.length <= 3) break; }
+      }
+      if (best) return best;
     }
-    return best;
+    return null;
   }
 
-  function traceOne(st, o) {
+  function traceOne(st, o, deep) {
     {
       const t = copy(st);
       if (o.what === 'cell') t[0][o.i] = o.m; else t[1][o.i] = o.m;
       notes = []; assumed = o;
-      try { fixAll(t); assumed = null; }
+      try { fixAll(t, deep); assumed = null; }
       catch (err) {
         assumed = null;
         if (!(err instanceof Contradiction)) throw err;
@@ -626,7 +733,7 @@ function makeEngine(G) {
   function hint(st0) {
     const st = copy(st0); domWhy = new Map();
     try {
-      const step = stepFrom(st, [['basics', tier1], ['counting', counting], ['loop rule', loopRule], ['digit shapes', digitShapes]]);
+      const step = stepFrom(st, [['basics', tier1], ['counting', counting], ['loop rule', loopRule], ['snake rules', snakeRules], ['digit shapes', digitShapes]]);
       if (step) return { type: 'step', tier: step.tier, notes: step.notes, state: st };
       if (solvedState(st)) return { type: 'none', state: st };
       const tr = trace(st);
@@ -827,7 +934,15 @@ function renderTally() {
   document.getElementById('tally-note').textContent = `${placed} of ${G.dominoes.length} tiles placed.`;
 }
 
+function renderIdent() {
+  const box = document.getElementById('ident'); box.textContent = '';
+  const code = document.createElement('code'); code.textContent = P.id; code.title = 'Puzzle ID';
+  const info = document.createElement('span');
+  info.textContent = P.bank ? `${P.name} · rated level ${P.level}, ${P.rounds} rounds` : `${P.group} · ${P.name}`;
+  box.append(code, info);
+}
 function renderStatus() {
+  renderIdent();
   const s = document.getElementById('status');
   const probs = liveProblems();
   if (solved()) { s.className = 'status ok'; s.textContent = 'Solved. Every tile is placed and the chain closes. Well done!';
@@ -867,7 +982,8 @@ function bands(size) {
 function bankPuzzle(size, rec, name) {
   const id = `bank-${size}-${rec.seed}`;
   let p = PUZZLES.find(q => q.id === id);
-  if (!p) { p = { id, bank: true, group: 'Bank', name, n: size, w: size + 1, h: size + 2, clues: rec.clues, sol: rec.sol, tiles: rec.tiles, edges: [] }; PUZZLES.push(p); }
+  if (!p) { p = { id, bank: true, group: 'Bank', name, n: size, w: size + 1, h: size + 2, clues: rec.clues, sol: rec.sol, tiles: rec.tiles, edges: [],
+                  seed: rec.seed, level: rec.level, rounds: rec.rounds }; PUZZLES.push(p); }
   else p.name = name;
   return p;
 }
@@ -1001,7 +1117,7 @@ function doHint() {
     r.notes.forEach(x => { if (x.edge !== undefined) edges.add(x.edge); if (x.cell !== undefined) cells.add(x.cell); (x.cells || []).forEach(c => cells.add(c)); });
     highlight = { cells: [...cells], edges: [...edges] };
     pendingHint = { cand: r.state[0].slice(), kind: r.state[1].map(toMark) };
-    const tierNote = { basics: '', counting: ' (counting)', 'loop rule': ' (loop rule)', 'digit shapes': ' (digit shapes)' }[r.tier] || '';
+    const tierNote = { basics: '', counting: ' (counting)', 'loop rule': ' (loop rule)', 'snake rules': ' (snake rules)', 'digit shapes': ' (digit shapes)' }[r.tier] || '';
     setHintOut(`<b>Next steps${tierNote}</b>, each following from the ones before:<ol class="hint-list">` + r.notes.map(x => `<li>${fmt(x.text)}</li>`).join('') + '</ol>');
     document.getElementById('apply').disabled = false;
   } else if (r.type === 'trace') {
@@ -1051,6 +1167,96 @@ document.getElementById('hint').addEventListener('click', doHint);
 document.getElementById('apply').addEventListener('click', applyHint);
 document.getElementById('check').addEventListener('click', doCheck);
 document.getElementById('undo').addEventListener('click', () => { const s = undoStack.pop(); if (!s) return; [cand, kind] = s; changedState(); });
+// ---------- board as text (the shared format used with rate.py) ----------
+const JUNCTION = ' ╷╻╵│╽╹╿┃╶┌┎└├┟┖┞┠╺┍┏┕┝┢┗┡┣╴┐┒┘┤┧┚┦┨─┬┰┴┼╁┸╀╂╼┮┲┶┾╆┺╄╊╸┑┓┙┥┪┛┩┫╾┭┱┵┽╅┹╃╉━┯┳┷┿╈┻╇╋';
+function boardText() {
+  const w = G.w, h = G.h, cw = P.n + 1;
+  const cellAt = (x, y) => x >= 0 && x < w && y >= 0 && y < h ? G.idx[x + ',' + y] : null;
+  const kindOf = (a, b) => kind[G.edgeBetween(a, b)];
+  const style = (a, b) => { if (a === null || b === null) return a !== null || b !== null ? 2 : 0;
+    const k = kindOf(a, b); return k === D ? 0 : !(k & D) ? 2 : 1; };
+  const mark = (a, b) => { if (a === null || b === null) return null; const k = kindOf(a, b); return k === L ? '+' : k === (D | L) ? '?' : null; };
+  const out = ['    ' + Array.from({ length: w }, (_, x) => { const ch = String.fromCharCode(97 + x); const pad = cw - 1;
+    return ' '.repeat(Math.floor(pad / 2)) + ch + ' '.repeat(pad - Math.floor(pad / 2)); }).join(' ')];
+  for (let y = 0; y <= h; y++) {
+    let line = '   ';
+    for (let x = 0; x <= w; x++) {
+      const nw = cellAt(x - 1, y - 1), ne = cellAt(x, y - 1), sw = cellAt(x - 1, y), se = cellAt(x, y);
+      const W = style(nw, sw), Ea = style(ne, se), Nn = style(nw, ne), So = style(sw, se);
+      line += JUNCTION[W * 27 + Ea * 9 + Nn * 3 + So];
+      if (x < w) { let seg = [' ', '─', '━'][Ea].repeat(cw); const mk = mark(ne, se);
+        if (mk) seg = seg.slice(0, cw >> 1) + mk + seg.slice((cw >> 1) + 1); line += seg; }
+    }
+    out.push(line);
+    if (y < h) {
+      let row = String(y + 1).padStart(2) + ' ';
+      for (let x = 0; x <= w; x++) {
+        const a = cellAt(x - 1, y), b = cellAt(x, y);
+        row += mark(a, b) || [' ', '│', '┃'][style(a, b)];
+        if (x < w) { const c = cand[b]; for (let d = 0; d < cw; d++) row += (c >> d) & 1 ? String(d) : ' '; }
+      }
+      out.push(row);
+    }
+  }
+  return `DominoBrane ${P.id}\n` + out.join('\n') + '\n';
+}
+// Read a board in the shared format; returns [cand, kind] or throws an Error with a reason.
+function parseBoardText(text) {
+  const box = ch => ch >= '\u2500' && ch <= '\u257f';
+  const lines = [];
+  for (const l of text.split(/\r?\n/)) { const i = [...l].findIndex(box); if (i >= 0) lines.push([...l].slice(i)); }
+  const body = lines.filter(l => l[0] !== '┏' && l[0] !== '┗');
+  const rows = body.filter((_, i) => i % 2 === 0), seps = body.filter((_, i) => i % 2 === 1);
+  const cw = P.n + 1, width = 1 + G.w * (cw + 1);
+  if (rows.length !== G.h || seps.length !== G.h - 1) throw new Error(`that board has ${rows.length} rows; this puzzle has ${G.h}`);
+  const pad = l => { const r = l.slice(); while (r.length < width) r.push(' '); return r; };
+  const R = rows.map(pad), Sp = seps.map(pad);
+  const full = (1 << cw) - 1;
+  const nc = G.cells.map(([x, y]) => { let m = 0;
+    for (const ch of R[y].slice(1 + x * (cw + 1), 1 + x * (cw + 1) + cw)) if (ch >= '0' && ch <= '9' && +ch < cw) m |= 1 << +ch;
+    const clue = P.clues[y][x]; return clue !== null ? m & (1 << clue) : m; });
+  if (nc.some(m => !m)) throw new Error('a cell would have no number left (or a given number was changed)');
+  const markOf = chars => { const s = chars.join('');
+    if (s.includes('+')) return L; if (/[?c~]/.test(s)) return D | L; if (!s.trim()) return D; if (/[━┃]/.test(s)) return L | N; return D | L | N; };
+  const nk = G.edges.map(() => D | L | N);
+  for (let y = 0; y < G.h; y++) for (let x = 0; x < G.w - 1; x++)
+    nk[G.edgeBetween(G.idx[x + ',' + y], G.idx[(x + 1) + ',' + y])] = markOf([R[y][(x + 1) * (cw + 1)]]);
+  for (let y = 0; y < G.h - 1; y++) for (let x = 0; x < G.w; x++)
+    nk[G.edgeBetween(G.idx[x + ',' + y], G.idx[x + ',' + (y + 1)])] = markOf(Sp[y].slice(1 + x * (cw + 1), 1 + x * (cw + 1) + cw));
+  for (const [e, v] of given.edges) nk[e] = v;
+  return [nc, nk];
+}
+function puzzleById(id) {
+  const p = PUZZLES.find(q => q.id === id); if (p) return p;
+  const m = /^bank-(\d)-(\d+)$/.exec(id); if (!m || !BANK || !BANK[m[1]]) return null;
+  const rec = BANK[m[1]].find(r => r.seed === +m[2]);
+  return rec ? bankPuzzle(+m[1], rec, `${m[1]}-set bank ${rec.seed}`) : null;
+}
+const tb = document.getElementById('textboard'), tbText = document.getElementById('tb-text'), tbMsg = document.getElementById('tb-msg');
+document.getElementById('as-text').addEventListener('click', () => {
+  tbText.value = boardText(); tbMsg.textContent = '';
+  if (tb.showModal) tb.showModal(); else tb.setAttribute('open', '');
+  tbText.focus(); tbText.select();
+});
+document.getElementById('tb-close').addEventListener('click', () => tb.close ? tb.close() : tb.removeAttribute('open'));
+document.getElementById('tb-copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(tbText.value); tbMsg.textContent = 'Copied.'; }
+  catch (e) { tbText.focus(); tbText.select(); tbMsg.textContent = 'Selected: press Ctrl/Cmd+C to copy.'; }
+});
+document.getElementById('tb-load').addEventListener('click', () => {
+  const text = tbText.value;
+  const m = /DominoBrane\s+([\w-]+)/.exec(text.split(/\r?\n/).find(l => /\S/.test(l)) || '');
+  if (m && m[1] !== P.id) {
+    const p = puzzleById(m[1]);
+    if (!p) { tbMsg.textContent = `Unknown puzzle ID ${m[1]}.`; return; }
+    load(p.id);
+  }
+  try {
+    const [nc, nk] = parseBoardText(text);
+    snapshot(); cand = nc; kind = nk; changedState();
+    tbMsg.textContent = 'Loaded.'; tb.close ? tb.close() : tb.removeAttribute('open');
+  } catch (e) { tbMsg.textContent = 'Could not read it: ' + e.message; }
+});
 let restartArmed = false;
 document.getElementById('restart').addEventListener('click', ev => {
   const b = ev.currentTarget;
