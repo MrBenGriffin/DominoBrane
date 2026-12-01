@@ -132,6 +132,11 @@ dialog.textboard .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10
 .num.full span { color: var(--ok); }
 .num.over { border-color: var(--warn); }
 .num.over span { color: var(--warn); }
+.num { cursor: pointer; font: inherit; color: inherit; background: transparent; }
+.num[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 1.5px var(--accent); }
+.dom.pick { border: 3px solid var(--accent); }
+.dom.pick span + span { border-left-color: var(--accent); }
+.dom.dim { opacity: 0.35; }
 .hint-list { margin: 0; padding-left: 1.3em; display: grid; gap: 6px; font-size: 0.88rem; line-height: 1.45; }
 .hint-list code, .small code { font-family: var(--mono); font-size: 0.85em; }
 .legend { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; align-items: center; font-size: 0.82rem; color: var(--muted); }
@@ -833,7 +838,7 @@ function load(id, remember = true) {
   }
   const saved = recall('db:' + P.id);
   if (saved && saved.cand && saved.cand.length === cand.length && saved.kind.length === kind.length) { cand = saved.cand; kind = saved.kind; }
-  undoStack = []; selected = null; pendingHint = null; highlight = null; checkErrors = null;
+  undoStack = []; selected = null; pendingHint = null; highlight = null; checkErrors = null; tallyDigit = null;
   if (remember) store('db:last', P.id);
   renderPicker(); renderKeys(); renderAll();
   setHintOut('Stuck? <b>Hint</b> explains the next step the way a person would reason it.');
@@ -883,19 +888,22 @@ function solved() {
 
 function renderAll() { renderBoard(); renderTally(); renderNumbers(); renderStatus(); }
 
+let tallyDigit = null;   // number picked in the tally: tiles with it are outlined
 function renderNumbers() {
   const box = document.getElementById('numtally'); box.innerHTML = '';
   const need = P.n + 2;
   for (let d = 0; d <= P.n; d++) {
     let set = 0, could = 0;
     for (let c = 0; c < G.cells.length; c++) { if (cand[c] === 1 << d) set++; if (cand[c] & (1 << d)) could++; }
-    const div = document.createElement('div');
+    const div = document.createElement('button');
+    div.type = 'button'; div.setAttribute('aria-pressed', String(tallyDigit === d));
+    div.addEventListener('click', () => { tallyDigit = tallyDigit === d ? null : d; renderNumbers(); renderTally(); });
     div.className = 'num' + (set > need ? ' over' : set === need ? ' full' : '');
     div.innerHTML = `<b>${d}</b><span>${set}/${need}</span><span>${could}?</span>`;
-    div.title = `${set} cells are ${d}; ${could} cells could still be ${d}; ${d} appears ${need} times`;
+    div.title = `${set} cells are ${d}; ${could} cells could still be ${d}; ${d} appears ${need} times. Click to pick out the tiles with a ${d}.`;
     box.appendChild(div);
   }
-  document.getElementById('num-note').innerHTML = `<b>Tally:</b> under each number, how many cells are set to it (out of ${need}) and how many could still hold it (?). When the ? count reaches ${need}, all of those cells hold it. A tile lights up once both its numbers are set, and turns red if used twice.`;
+  document.getElementById('num-note').innerHTML = `<b>Tally:</b> under each number, how many cells are set to it (out of ${need}) and how many could still hold it (?). When the ? count reaches ${need}, all of those cells hold it. Click a number to pick out every tile with that number. A tile lights up once both its numbers are set, and turns red if used twice.`;
 }
 
 function renderBoard() {
@@ -999,7 +1007,8 @@ function renderTally() {
   const used = domStatus(); let placed = 0;
   G.dominoes.forEach(([a, b], i) => {
     const es = used.get(i) || []; if (es.length) placed++;
-    const d = document.createElement('div'); d.className = 'dom' + (es.length > 1 ? ' dupe' : es.length ? ' used' : '');
+    const pick = tallyDigit === null ? '' : (a === tallyDigit || b === tallyDigit) ? ' pick' : ' dim';
+    const d = document.createElement('div'); d.className = 'dom' + (es.length > 1 ? ' dupe' : es.length ? ' used' : '') + pick;
     d.innerHTML = `<span>${a}</span><span>${b}</span>`;
     d.title = es.length ? `[${a}:${b}] at ${es.map(G.en).join(', ')}` : `[${a}:${b}] not placed yet`;
     t.appendChild(d);
