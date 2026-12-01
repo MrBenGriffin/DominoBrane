@@ -575,6 +575,7 @@ function makeEngine(G) {
       if (r === find(v) && size[r] < n) {
         const sure = []; // describe the fragment by its two ends
         noteEdge(e, k, k & N, `${G.cn(u)} and ${G.cn(v)} are already the two ends of one piece of chain (${size[r]} cells), so joining them would close a loop too early`);
+        if (notes && notes.length && notes[notes.length - 1].edge === e) notes[notes.length - 1].wall = false;   // here the wall is the deduction itself
         if (vis(k) === vis(k & N) && notes) notes.push({ text: `${G.en(e)} is not in the chain: it would close a loop of ${size[r]} cells too early`, edge: e, kind: 'wall', wall: false });
         kind[e] = k & N; if (!kind[e]) throw new Contradiction(`${G.en(e)} must be joined, but would close a loop`); changed = true;
       }
@@ -679,7 +680,8 @@ function makeEngine(G) {
     }
   }
 
-  // The next visible step from the gentlest tier that gives one. A hint follows one line of
+  // The next visible step from the gentlest tier that gives one. The loop rule goes first: once
+  // you can follow the chain, a loop closing too early is the easiest thing to see. A hint follows one line of
   // reasoning: after the first visible change, a few more sweeps let that line run on to its
   // conclusion; then only the notes connected to the first one (each mentions a cell an earlier
   // one settled) are kept, and the returned state makes only the changes those notes explain.
@@ -809,7 +811,7 @@ function makeEngine(G) {
   function hint(st0) {
     const st = copy(st0); domWhy = new Map();
     try {
-      const step = stepFrom(st, [['basics', tier1], ['counting', counting], ['loop rule', loopRule], ['snake rules', snakeRules], ['digit shapes', digitShapes]]);
+      const step = stepFrom(st, [['loop rule', loopRule], ['basics', tier1], ['counting', counting], ['snake rules', snakeRules], ['digit shapes', digitShapes]]);
       if (step) return { type: 'step', tier: step.tier, notes: step.notes, state: step.state, linear: step.linear };
       if (solvedState(st)) return { type: 'none', state: st };
       const tr = trace(st);
