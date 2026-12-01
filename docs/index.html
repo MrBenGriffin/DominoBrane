@@ -24,7 +24,7 @@
   --warn: #c2352b;
   --ok: #24764a;
   /* the board: green felt and ivory tiles, apart in lightness as well as hue */
-  --felt: #5f8f72; --felt-line: #2f4d3b; --wall: #15191e; --chain: #15191e;
+  --felt: #6b9a7c; --felt-line: #2f4d3b; --wall: #15191e; --chain: #15191e;
   --felt-pencil: #0e1f15; --felt-given: #0b0f0d; --felt-pen: #ffffff;
   --tile: #fffdf7; --tile-rim: #8f8873; --tile-pencil: #4f5a66; --tile-given: #15191e; --tile-pen: #2443c4;
   --mark: #15191e; --mark-ring: #fffdf7; --halo: #15191e; --board-hint: #ffcf3d;
@@ -164,7 +164,7 @@ kbd { font-family: var(--mono); font-size: 0.8em; border: 1px solid var(--grid);
       <details class="card" id="howto">
         <summary><h2>How to play</h2></summary>
         <p class="small" style="margin:0"><b>Numbers:</b> pick a cell, then tap a number. Pencil rules a number in or out; Pen sets it. Keys <kbd>0</kbd>–<kbd>6</kbd> and arrows work too (<kbd>Shift</kbd> swaps mode).</p>
-        <p class="small" style="margin:0"><b>Edges:</b> tap the line between two cells to cycle undecided → chain → tile → link → wall → undecided: first say it is in the chain, then which kind of join. Right-click or <kbd>Shift</kbd>-tap goes back.</p>
+        <p class="small" style="margin:0"><b>Edges:</b> tap the line between two cells to cycle undecided → chain → tile → link → wall → undecided: first say it is in the chain, then which kind of join. Right-click or <kbd>Shift</kbd>-tap cycles the other way, so undecided to wall is a single right-click.</p>
         <div class="legend" id="legend"></div>
         <p class="small" style="margin:0" id="num-note"></p>
       </details>
