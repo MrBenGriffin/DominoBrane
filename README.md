@@ -42,7 +42,7 @@ Python 3 with [OR-Tools](https://developers.google.com/optimization)
 | `rate.py PUZZLE…` | Rates puzzles by the hardest kind of reasoning they need: basics, counting, snake rules, digit shapes, tracing depth 1–3, guessing. |
 | `rate.py PUZZLE --hint BOARD` | Checks a board in progress and explains the next step. |
 | `make_bank.py --size 4 --count 300` | Builds the rated puzzle bank (`puzzles/bank/`) behind the daily puzzle and the field. |
-| `count_layouts.py 4` | Counts every valid layout exactly, with symmetry classes and the grid's Hamiltonian cycles. |
+| `count_layouts.py 4` | Counts layouts, symmetry classes and the grid's Hamiltonian cycles; results in [COUNTS.md](COUNTS.md). |
 | `player/build_data.py` | Embeds the puzzles in the browser page (`player/` and `docs/`). |
 
 Puzzle files use box-drawn grids; see `puzzles/`. Each folder's
